@@ -1,16 +1,11 @@
 // Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
-import { CATS, USER_RE, RESERVED, LIMITS, okCss, cleanHtml, cleanTags } from '../public/assets/shared.js';
+import { CATS, USER_RE, RESERVED, LIMITS, okCss, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
 import { homePage, profilePage, addPage, adminPage, notFoundPage } from './pages.js';
 
 export const RATE = { postPerHour: 20, newUserPerDay: 5 };
 
-const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
-const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
-const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
-const str = (x, n) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
-
-const json = (d, status = 200, extra = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
-const html = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+import { hex, sha, same, str, json, html } from './util.js';
+import { sessionUser, sameSite, authRoutes } from './auth.js';
 
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function secure(res) {
@@ -26,23 +21,34 @@ function secure(res) {
 const bearer = req => /^Bearer ([a-f0-9]{32})$/.exec(req.headers.get('authorization') || '')?.[1] || '';
 const authed = async (req, user) => { const t = bearer(req); return !!(t && user && same(user.token_hash, await sha(t))); };
 
-async function listApi(req, u, store) {
+// Optional ?cat= (must be a known category) and ?q= (free text) for browsing.
+const filters = u => {
+  const c = u.searchParams.get('cat');
+  return { cat: CATS.includes(c) ? c : undefined, q: cleanQuery(u.searchParams.get('q')) || undefined };
+};
+
+async function listApi(req, u, store, now) {
   const user = (u.searchParams.get('user') || '').toLowerCase();
   if (user && !USER_RE.test(user)) return json([], 200, { 'access-control-allow-origin': '*' });
   const before = Number(u.searchParams.get('before')) || undefined;
   const limit = Math.min(Math.max(parseInt(u.searchParams.get('limit'), 10) || LIMITS.api, 1), LIMITS.api);
   // The owner (valid bearer token) also sees their pending and rejected items. Never cached publicly.
+  // Signed in as that user (cookie): same private view, and no CORS header so other sites cannot read it.
+  if (user && (await sessionUser(req, store, now)) === user) return json(await store.list({ user, before, limit, status: 'all' }));
   if (user && bearer(req) && (await authed(req, await store.getUser(user)))) {
     return json(await store.list({ user, before, limit, status: 'all' }), 200, { 'access-control-allow-origin': '*' });
   }
-  const rows = await store.list({ user: user || undefined, before, limit });
+  const rows = await store.list({ user: user || undefined, before, limit, ...filters(u) });
   return json(rows, 200, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=15' });
 }
 
-async function createApi(req, u, store, now) {
+async function createApi(req, u, store, now, env) {
   const origin = req.headers.get('origin');
   if (origin && origin !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
   if (!(req.headers.get('content-type') || '').includes('application/json')) return json({ error: 'Send JSON' }, 415);
+
+  const sess = await sessionUser(req, store, now);
+  if (sess && !sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
 
   const ip = await sha(req.headers.get('cf-connecting-ip') || 'unknown');
   if (await store.hit('post:' + ip.slice(0, 16), Math.floor(now / 3600000)) > RATE.postPerHour) return json({ error: 'Too many posts, try again later' }, 429, { 'retry-after': '3600' });
@@ -53,7 +59,9 @@ async function createApi(req, u, store, now) {
   let b; try { b = JSON.parse(raw); } catch { return json({ error: 'Invalid request' }, 400); }
   if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'Invalid request' }, 400);
 
-  const un = str(b.username, 64).toLowerCase();
+  let un = str(b.username, 64).toLowerCase();
+  // Signed in: you can only publish as yourself, whatever the form says.
+  if (sess) { if (un && un !== sess) return json({ error: `You are signed in as @${sess}` }, 403); un = sess; }
   if (!USER_RE.test(un)) return json({ error: 'Username: 3–24 letters, numbers, - or _' }, 400);
   if (RESERVED.has(un)) return json({ error: 'That username is reserved' }, 400);
   const name = str(b.name, LIMITS.name);
@@ -69,13 +77,16 @@ async function createApi(req, u, store, now) {
 
   const existing = await store.getUser(un);
   if (existing) {
-    if (!(await authed(req, existing))) return json({ error: 'That username is taken. Use the browser where you first posted, paste your token, or pick another.' }, 403);
+    if (!sess && !(await authed(req, existing))) return json({ error: existing.github_id != null ? 'That username belongs to a GitHub account. Sign in with GitHub to publish.' : 'That username is taken. Use the browser where you first posted, paste your token, or pick another.' }, 403);
     if (await store.hasDuplicate(un, clean, css)) return json({ error: 'You already submitted this exact component' }, 409);
     const r = await store.addComponent(comp, prof, LIMITS.perUser, LIMITS.pending);
     if (r === 'pending') return json({ error: `You have ${LIMITS.pending} components awaiting review. Wait for some to be reviewed.` }, 429);
     if (r !== 'ok') return json({ error: `Component limit reached (${LIMITS.perUser})` }, 429);
     return json({ ok: true, id: comp.id, status: 'pending', username: un, url: `/profile/user/${un}` }, 201);
   }
+  // New accounts need GitHub sign-in, so nobody can squat someone else's name. ALLOW_ANONYMOUS=1 restores the old open signup.
+  if (env.ALLOW_ANONYMOUS !== '1') return json({ error: 'Sign in with GitHub to publish', signin: '/auth/github?next=add' }, 401);
+  if (/^gh-\d+$/.test(un)) return json({ error: 'That username is reserved' }, 400);
   if (await store.hit('new:' + ip.slice(0, 16), Math.floor(now / 86400000)) > RATE.newUserPerDay) return json({ error: 'Too many new usernames from this network today' }, 429, { 'retry-after': '86400' });
   const token = hex(16);
   try { await store.createUser({ username: un, ...prof, token_hash: await sha(token), created_at: now }, comp); }
@@ -83,10 +94,12 @@ async function createApi(req, u, store, now) {
   return json({ ok: true, id: comp.id, status: 'pending', username: un, token, url: `/profile/user/${un}` }, 201);
 }
 
-async function deleteApi(req, id, store) {
+async function deleteApi(req, u, id, store, now) {
   const comp = /^c[a-f0-9]{12}$/.test(id) ? await store.getComponent(id) : null;
   if (!comp) return json({ error: 'Not found' }, 404);
-  if (!(await authed(req, await store.getUser(comp.username)))) return json({ error: 'Not allowed' }, 403);
+  const sess = await sessionUser(req, store, now);
+  if (sess === comp.username) { if (!sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403); }
+  else if (!(await authed(req, await store.getUser(comp.username)))) return json({ error: 'Not allowed' }, 403);
   await store.removeComponent(id);
   return json({ ok: true });
 }
@@ -128,10 +141,18 @@ async function route(req, store, now, env) {
   const allow = (...ms) => (ms.includes(m) ? null : json({ error: 'Method not allowed' }, 405, { allow: ms.join(', ') }));
   let x;
   if (p === '/healthz') return json({ ok: true });
-  if (p === '/') return allow('GET') || html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1 })));
+  if (p.startsWith('/auth/') || p === '/api/me' || p === '/api/me/claim' || p === '/api/sync') return authRoutes(req, u, p, store, now, env);
+  if (p === '/') {
+    const bad = allow('GET');
+    if (bad) return bad;
+    const f = filters(u);
+    return html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1, ...f }), f));
+  }
   if (p === '/admin') return allow('GET') || html(adminPage());
   if (p.startsWith('/api/admin/')) return adminApi(req, u, p, store, now, env);
   if (p === '/add-component') return allow('GET') || html(addPage());
+  // The app sends people here with their handle filled in.
+  if ((x = p.match(/^\/user\/([A-Za-z0-9_-]{3,24})\/add-component$/))) return allow('GET') || html(addPage(x[1].toLowerCase()));
   if ((x = p.match(/^\/profile\/user\/([A-Za-z0-9_-]{3,24})$/))) {
     if ((x = allow('GET'))) return x;
     const un = p.split('/').pop().toLowerCase(), user = await store.getUser(un);
@@ -140,11 +161,11 @@ async function route(req, store, now, env) {
   }
   if (p === '/api/components') {
     if (m === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-max-age': '86400' } });
-    if (m === 'GET') return listApi(req, u, store);
-    if (m === 'POST') return createApi(req, u, store, now);
+    if (m === 'GET') return listApi(req, u, store, now);
+    if (m === 'POST') return createApi(req, u, store, now, env);
     return allow('GET', 'POST', 'OPTIONS');
   }
-  if ((x = p.match(/^\/api\/components\/([^/]+)$/))) return allow('DELETE') || deleteApi(req, x[1], store);
+  if ((x = p.match(/^\/api\/components\/([^/]+)$/))) return allow('DELETE') || deleteApi(req, u, x[1], store, now);
   return p.startsWith('/api/') ? json({ error: 'Not found' }, 404) : html(notFoundPage('Page not found.'), 404);
 }
 

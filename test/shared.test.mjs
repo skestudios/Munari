@@ -55,3 +55,28 @@ test('gauge clamps values, escapes labels and sweeps the needle', () => {
   assert.ok(!g.includes('<script>') && !g.includes('<b>LABEL'));
   assert.match(g, /id="gf-ascript"/);
 });
+
+test('cleanQuery trims, collapses whitespace, strips control characters and caps length', async () => {
+  const { cleanQuery } = await import('../public/assets/shared.js');
+  assert.equal(cleanQuery('  a \t\n b  '), 'a b');
+  assert.equal(cleanQuery('x\u0000y'), 'x y');
+  assert.equal(cleanQuery(null), '');
+  assert.equal(cleanQuery('a'.repeat(100)).length, 40);
+});
+
+test('ringColor follows the app colour scale', async () => {
+  const { ringColor } = await import('../public/assets/shared.js');
+  assert.equal(ringColor(0), 'hsl(130 70% 45%)');
+  assert.equal(ringColor(100), 'hsl(10 70% 45%)');
+  assert.equal(ringColor('x'), 'hsl(130 70% 45%)');
+});
+
+test('build: the site home page is the app opened on Explorer', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { readFileSync } = await import('node:fs');
+  execFileSync('node', ['scripts/build-preview.mjs'], { cwd: new URL('..', import.meta.url), stdio: 'ignore' });
+  const home = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(home, /loadSite\(\);setTab\('explore'\);/);
+  assert.match(home, /href="app\/manifest\.webmanifest"/);
+  assert.match(home, /\/api\/components\?limit=100/);
+});

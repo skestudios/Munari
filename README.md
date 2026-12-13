@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.svg" alt="Munari logo" width="96" height="100">
+
 # Munari
 
 **An open gallery of small, copy-ready UI components.**
@@ -11,6 +13,14 @@ Browse, swipe, and publish HTML/CSS snippets. Every component is CC0.
 [![Components: CC0](https://img.shields.io/badge/components-CC0-lightgrey.svg)](#licence)
 
 [Website](#website) · [Download](#download) · [Self-hosting](#self-hosting) · [API](#api) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+<div align="center">
+
+<img src="docs/screenshots/home.png" alt="Munari Explorer: search, category filters and component cards with intensity rings" width="270">&nbsp;&nbsp;&nbsp;<img src="docs/screenshots/add-popup.png" alt="The Add popup asks you to confirm you have the rights to upload before redirecting to the website" width="270">
+
+<sub>The Explorer home screen, and the confirmation shown before publishing.</sub>
 
 </div>
 
@@ -28,7 +38,7 @@ Munari is a community library of tiny UI components: buttons, toggles, cards, lo
 
 ## Website
 
-The site lets visitors browse the latest components, view author profiles and submit their own. New submissions are held for review and appear only after approval.
+The site's home page is the app itself, opened on the Explorer tab, so visitors get the same experience as the installed apps. Approved community components appear in it automatically. Visitors can also view author profiles and submit their own at `/add-component`. New submissions are held for review and appear only after approval.
 
 Installable web app: open `/app/` on the deployed site and use *Install* (Chrome, Edge, Android) or *Share → Add to Home Screen* (Safari on iPhone and iPad).
 
@@ -63,6 +73,9 @@ npx wrangler login
 npx wrangler d1 create kit-db      # paste the returned id into wrangler.toml
 npm run db:init
 npx wrangler secret put ADMIN_KEY  # 32+ random characters
+# GitHub sign-in: create an OAuth App (callback https://YOUR-SITE/auth/github/callback), then
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
 npm run deploy
 ```
 
@@ -92,9 +105,11 @@ Every submission starts as *pending*. Open `/admin`, enter your key, then approv
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/components?user=&limit=&before=` | Approved components as JSON. CORS enabled, max 100 per page. |
-| `POST /api/components` | Submit a component for review. JSON body with `license: true`. |
-| `DELETE /api/components/<id>` | Remove one of your components (bearer token). |
+| `GET /api/components?user=&cat=&q=&limit=&before=` | Approved components as JSON, optionally filtered by category and search text. CORS enabled, max 100 per page. |
+| `POST /api/components` | Submit a component for review. JSON body with `license: true`. Needs GitHub sign-in (cookie) or an old account token. |
+| `GET /auth/github` | Start GitHub sign-in. |
+| `GET /api/me`, `GET/PUT /api/sync` | Signed-in account and synced likes, saves and profile. |
+| `DELETE /api/components/<id>` | Remove one of your components (signed in, or bearer token). |
 | `GET /healthz` | Liveness check. |
 | `GET /api/admin/queue?status=` | Moderation queue (bearer `ADMIN_KEY`). |
 | `POST /api/admin/review` | Approve, reject or delete (bearer `ADMIN_KEY`). |

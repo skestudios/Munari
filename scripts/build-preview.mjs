@@ -2,6 +2,7 @@
 //   preview/app.html  the mobile-style app (copy of app/munari.html)
 //   preview/web.html  the real Worker code running in the browser on an in-memory store
 //   public/app/index.html  the same app, served by the Worker at /app/ (installable web app)
+//   public/index.html       the same app opened on the Explorer tab: the website's home page
 // Run with `npm run preview`. Output is deterministic (no timestamps) so CI can diff it.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
@@ -11,11 +12,12 @@ const strip = s => s.replace(/^import .*;\n/gm, '').replace(/^export /gm, '');
 const safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 
 const shared = strip(read('public/assets/shared.js'));
-const server = [shared, strip(read('src/memstore.js')), strip(read('src/pages.js')), strip(read('src/app.js'))].join('\n');
+const server = [shared, strip(read('src/util.js')), strip(read('src/memstore.js')), strip(read('src/pages.js')), strip(read('src/auth.js')), strip(read('src/app.js'))].join('\n');
 const CLIENT = {
   add: `(()=>{${shared}\n${strip(read('public/assets/add.js'))}})();`,
   profile: `(async()=>{${shared}\n${strip(read('public/assets/profile.js'))}})();`,
   admin: `(()=>{${shared}\n${strip(read('public/assets/admin.js'))}})();`,
+  browse: `(()=>{${shared}\n${strip(read('public/assets/browse.js'))}})();`,
 };
 
 const demo = [
@@ -57,7 +59,7 @@ async function seed(){
   }
 }
 function render(html){
-  html=html.replace(/<script type="module" src="\\/assets\\/(add|profile|admin)\\.js"><\\/script>/g,(_,n)=>'<script>'+CLIENT[n].replace(/<\\/script/gi,'<\\\\/script')+'<\\/script>');
+  html=html.replace(/<script type="module" src="\\/assets\\/(add|profile|admin|browse)\\.js"><\\/script>/g,(_,n)=>'<script>'+CLIENT[n].replace(/<\\/script/gi,'<\\\\/script')+'<\\/script>');
   html=html.replace('<main>','<main><div class="demo">Demo · sample data only</div>');
   html=html.replace('<head>','<head><script>window.fetch=(u,o)=>parent.__pf(u,o);window.__go=u=>parent.__nav(u)<\\/script>');
   frame.srcdoc=html;
@@ -87,4 +89,12 @@ writeFileSync(new URL('../preview/app.html', import.meta.url), read('app/munari.
 // The Worker serves public/ as static files, so /app/ is just a copy of the app (manifest, sw.js and icons sit beside it).
 mkdirSync(new URL('../public/app/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../public/app/index.html', import.meta.url), read('app/munari.html'));
-console.log('preview/web.html, preview/app.html and public/app/index.html written');
+// The website's home page IS the app, opened on the Explorer tab. Served as a static asset at "/", so it has no page CSP,
+// the same as /app/. Its manifest and icons live under /app/, and the offline cache stays with /app/.
+const site = read('app/munari.html')
+  .replace('href="manifest.webmanifest"', 'href="app/manifest.webmanifest"')
+  .replace('href="apple-touch-icon.png"', 'href="app/apple-touch-icon.png"')
+  .replace('loadRemote();loadSite();', "loadRemote();loadSite();setTab('explore');");
+if (!site.includes("setTab('explore')")) throw new Error('site start tab not applied');
+writeFileSync(new URL('../public/index.html', import.meta.url), site);
+console.log('preview/web.html, preview/app.html, public/app/index.html and public/index.html written');

@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
   role       TEXT NOT NULL DEFAULT '',
   bio        TEXT NOT NULL DEFAULT '',
   token_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  github_id  INTEGER
 );
 CREATE TABLE IF NOT EXISTS components (
   id          TEXT PRIMARY KEY,
@@ -32,3 +33,24 @@ CREATE INDEX IF NOT EXISTS idx_components_created ON components (created_at DESC
 CREATE INDEX IF NOT EXISTS idx_components_user_created ON components (username, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_components_status ON components (status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_components_review ON components (status, reviewed_at, id);
+
+-- GitHub sign-in. Existing databases: run migrations/002_github_auth.sql instead.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_github ON users (github_id) WHERE github_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS sessions (
+  h          TEXT PRIMARY KEY,   -- SHA-256 of the cookie value; the cookie itself is never stored
+  username   TEXT NOT NULL,
+  exp        INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (username);
+CREATE TABLE IF NOT EXISTS oauth_states (
+  h    TEXT PRIMARY KEY,         -- SHA-256 of the one-time state value
+  next TEXT NOT NULL,
+  exp  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_data (
+  username   TEXT PRIMARY KEY,
+  rev        INTEGER NOT NULL,
+  data       TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);

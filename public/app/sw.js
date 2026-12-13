@@ -1,7 +1,7 @@
 // Offline support for the installed web app. Network first, so updates show up
 // right away; the cache is only the fallback when the device is offline.
 // Cross-origin requests (GitHub data, fonts) are never touched.
-const V = 'munari-app-v1';
+const V = 'munari-app-v2';
 const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -14,7 +14,9 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const r = e.request;
-  if (r.method !== 'GET' || new URL(r.url).origin !== location.origin) return;
+  const url = new URL(r.url);
+  // Account and API responses are personal: never cached, never served offline.
+  if (r.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
   e.respondWith(
     fetch(r)
       .then(res => { if (res.ok) { const copy = res.clone(); caches.open(V).then(c => c.put(r, copy)); } return res; })

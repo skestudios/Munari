@@ -4,11 +4,12 @@ import { handle, RATE } from '../src/app.js';
 import { memStore } from '../src/memstore.js';
 
 const ORIGIN = 'https://munari.test';
-const call = (store, path, { method = 'GET', body, token, headers = {}, ip = '1.1.1.1', now } = {}) =>
+const LEGACY = { ALLOW_ANONYMOUS: '1' };
+const call = (store, path, { method = 'GET', body, token, headers = {}, ip = '1.1.1.1', now, env = LEGACY } = {}) =>
   handle(new Request(ORIGIN + path, {
     method, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
     headers: { 'cf-connecting-ip': ip, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), ...headers },
-  }), store, now);
+  }), store, now, env);
 const approveAll = s => { for (const c of s.state.comps) { c.status = 'approved'; c.reviewed_at = 1; } };
 const comp = (o = {}) => ({ license: true, username: 'alice', name: 'Pill toggle', cat: 'Controls', v: 50, html: '<button>Hi</button>', css: '.a{color:red}', ...o });
 
@@ -236,9 +237,56 @@ test('admin queue tabs list pending, approved and rejected separately', async ()
 
 test('pages share the dial layout', async () => {
   const s = memStore();
-  for (const p of ['/', '/add-component', '/admin']) {
+  for (const p of ['/add-component', '/admin']) {
     const t = await (await call(s, p)).text();
     assert.match(t, /class="panel/);
     assert.match(t, /gauge-housing/);
   }
+});
+
+test('browse: category filter, search, code block and bad input', async () => {
+  const s = memStore();
+  const post = (username, body) => call(s, '/api/components', { method: 'POST', body: comp({ username, ...body }), ip: username });
+  await post('alice', { name: 'Pill toggle', cat: 'Controls', html: '<i>1</i>', tags: ['switch'] });
+  await post('bob', { name: 'Big button', cat: 'Buttons', html: '<b>2</b>', css: '.x{color:red}', descr: '100% rounded' });
+  await post('cara', { name: 'Search box', cat: 'Input', html: '<u>3</u>' });
+  approveAll(s);
+
+  const names = async path => (await (await call(s, path)).json()).map(c => c.name).sort();
+  assert.deepEqual(await names('/api/components?cat=Buttons'), ['Big button']);
+  assert.deepEqual(await names('/api/components?q=TOGGLE'), ['Pill toggle']);
+  assert.deepEqual(await names('/api/components?q=switch'), ['Pill toggle']);
+  assert.deepEqual(await names('/api/components?cat=Buttons&q=toggle'), []);
+  assert.equal((await names('/api/components?cat=Nope')).length, 3, 'unknown category is ignored');
+  assert.deepEqual(await names('/api/components?q=%25'), ['Big button'], '% is matched literally, not as a wildcard');
+  assert.deepEqual(await names('/api/components?q=_'), [], '_ is matched literally');
+
+  const page = await (await call(s, '/?cat=Buttons')).text();
+  assert.match(page, /Big button/);
+  assert.doesNotMatch(page, /Pill toggle/);
+  assert.match(page, /View code/);
+  assert.match(page, /class="xc"/, 'Explorer cards, like the app');
+  assert.match(page, /class="cat on"[^>]*>Buttons/, 'active category chip');
+  assert.match(page, /--v:\d+;--c:hsl\(/, 'intensity ring uses the app colour scale');
+  assert.match(page, /id="sheet"/);
+  assert.match(page, /&lt;style&gt;\n\.x\{color:red\}\n&lt;\/style&gt;/);
+  assert.match(page, /\/assets\/browse\.js/);
+  assert.match(await (await call(s, '/?q=nothing-matches')).text(), /No components match/);
+  assert.match(await (await call(s, '/')).text(), /<h2 class="xh">Explorer<\/h2>/);
+
+  const evil = await (await call(s, '/?q=' + encodeURIComponent('"><script>alert(1)</script>'))).text();
+  assert.doesNotMatch(evil, /<script>alert/);
+  assert.equal((await call(s, '/?cat=%00%00&q=%00')).status, 200);
+});
+
+test('add page: /user/<name>/add-component prefills the username and asks for the rights confirmation', async () => {
+  const s = memStore();
+  const t = await (await call(s, '/user/Octo_Cat/add-component')).text();
+  assert.match(t, /id="username"[^>]*value="octo_cat"/);
+  assert.match(t, /all the rights to upload this component/);
+  assert.equal((await call(s, '/user/ab/add-component')).status, 404);
+  assert.equal((await call(s, '/user/octocat/add-component', { method: 'POST', body: {} })).status, 405);
+  const evil = await (await call(s, '/user/a%22b/add-component')).text();
+  assert.doesNotMatch(evil, /value="a"b/);
+  assert.doesNotMatch(await (await call(s, '/add-component')).text(), /id="username"[^>]*value="[^"]/);
 });

@@ -5,12 +5,34 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Sign in with GitHub (`/auth/github`). New publishers must sign in, so usernames are verified GitHub names and cannot be squatted. Sessions use an `HttpOnly`, `Secure`, `SameSite=Lax` `__Host-` cookie; only its hash is stored. GitHub's own token is revoked right after use and never stored.
+- Account sync for likes, saves and profile (`/api/sync`) with an optimistic revision lock, shown under Settings > GitHub account on the website. Also `/api/me`, sign out (this device or everywhere), account deletion, and linking an old token account (`/api/me/claim`).
+- `migrations/002_github_auth.sql` and `npm run db:migrate:auth`; `schema.sql` includes the new tables.
+- Tests for each sign-in rule in `test/auth.test.mjs`.
+
+- Profile screen shows a "Sign in with GitHub" card with a short trust note to every signed-out user, in the installed app too (it opens the website to sign in), not only under Settings.
+
+### Fixed
+- The web preview (`preview/web.html`) showed a blank page because the build left out `src/util.js` and `src/auth.js`.
+
+### Changed
+- Anonymous signup is off by default. Set the Worker variable `ALLOW_ANONYMOUS=1` to restore it. Existing token accounts keep working until linked.
+- The service worker no longer caches `/api/` or `/auth/`.
+- The app keeps likes and saves for community components that have not loaded yet, instead of dropping them on reload.
+
+- Add popup: tapping Add shows where you will be redirected (`/user/<handle>/add-component`) and requires a rights-and-CC0 confirmation before continuing. The website route prefills the username.
+- README: logo and screenshots.
+- The website's home page is now the app itself, opened on the Explorer tab, so the site and the app look and behave the same. It is generated at build time as `public/index.html`. The app also loads approved community components from the site's API, next to the weekly `data/` shards.
+- The Worker's `/?cat=&q=` browse page (Explorer-style cards and sheet) stays as a fallback and for the previews.
+- `ringColor()` in `public/assets/shared.js`, the same colour scale as the app's rings.
 - `CODE_OF_CONDUCT.md`, repository metadata in `package.json`, and a CC0 notice for `data/`.
 - `docs/ARCHITECTURE.md`: architecture, conventions and release checklist.
 - Roadmap section in the README.
 - `scripts/make-icons.mjs` and `npm run build`: icons and previews are generated at deploy and CI time instead of being committed.
 
 ### Changed
+- The app's `SITE` now points to `https://munari.skestudio.in`.
+- The website add form asks people to confirm they have all the rights to upload.
 - README rewritten for users and contributors: download, self-hosting, API, roadmap and licence sections.
 - `wrappers/README.md` reframed as a build guide.
 - `preview/`, `public/app/index.html` and icon images are no longer committed. CI publishes the previews as an artifact.

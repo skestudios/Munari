@@ -246,6 +246,15 @@ a.si:active,button.si:active{background:#d8e2e7}
 .sx b{font:700 17px/1.1 'Arimo',sans-serif;letter-spacing:-.3px;color:#1c2b30}
 .bi{width:26px;height:27px;border-radius:0;background:none;box-shadow:none;display:block}.bi svg{display:block}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.ck{display:flex;align-items:flex-start;gap:12px;margin:14px 0 16px;font-size:14px;line-height:1.45;color:#333;cursor:pointer;text-align:left}
+.ck input{position:absolute;opacity:0;pointer-events:none}
+.ck i{flex:none;width:24px;height:24px;margin-top:1px;border-radius:8px;background:#fff;box-shadow:inset 0 2px 4px rgba(0,0,0,.25);position:relative}
+.ck input:checked+i{background:linear-gradient(180deg,#5492ff,#3d7ff5 55%,#2b68d9);box-shadow:0 2px 0 #1b52b8}
+.ck input:checked+i::after{content:"";position:absolute;left:8px;top:3px;width:6px;height:12px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.ck input:focus-visible+i{outline:3px solid rgba(61,127,245,.45)}
+.dest{margin:0 0 4px;padding:12px 14px;border-radius:14px;background:#e9edf3;box-shadow:inset 0 3px 6px rgba(0,0,0,.14);font:500 12px/1.5 'Roboto Mono',monospace;word-break:break-all;user-select:text}
+.go[disabled]{opacity:.45;box-shadow:0 2px 0 #1b52b8;cursor:not-allowed}
+.sheet .lnk2{display:block;width:100%;margin-top:10px;padding:10px;border:0;background:none;font:700 14px 'Arimo',sans-serif;color:var(--muted);cursor:pointer}
 </style>
 </head>
 <body>
@@ -416,9 +425,10 @@ function clean(h){const d=new DOMParser().parseFromString(h,'text/html');
  return d.body.innerHTML}
 const okCss=c=>!/@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding|<\/|url\s*\(\s*['"]?(?!data:image\/)/i.test(c);
 const doc=(h,c)=>`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}${c||''}</style>${clean(h||'')}`;
-function persist(){S.liked=[...liked].map(k=>C[k].id);S.saved=[...saved].map(k=>C[k].id);
+function persist(){const keep=a=>(a||[]).filter(id=>C.findIndex(c=>c.id===id)<0);S.liked=[...liked].map(k=>C[k].id).concat(keep(S.liked));S.saved=[...saved].map(k=>C[k].id).concat(keep(S.saved));
  S.user=C.filter(c=>c.custom).map(({id,n,cat,v,html,css,code,likes})=>({id,n,cat,v,html,css,code,likes}));
- try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}}
+ try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
+ qpush()}
 function restore(){document.querySelectorAll('[data-act=like]').forEach(b=>{const on=liked.has(+b.dataset.k);b.classList.toggle('on',on);b.querySelector('span').textContent=on?'Liked':'Like'});
  document.querySelectorAll('[data-act=save]').forEach(b=>b.classList.toggle('on',saved.has(+b.dataset.k)));
  $('#app').classList.toggle('nohint',!S.me.hint);document.documentElement.classList.toggle('calm',!!S.me.calm)}
@@ -426,8 +436,16 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
 
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.classList&&e.target.classList.contains('card')){e.preventDefault();e.target.click()}});
 const svgI=p=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+/* Add: publishing happens on the website, so ask for confirmation of rights first, then redirect. */
+const MY=()=>{const m=S.me||{},g=ghUser(m.gh);const h=(g||(m.name||'you').toLowerCase().replace(/[^a-z0-9]/g,'')||'you').toLowerCase();return /^[a-z0-9_-]{3,24}$/.test(h)?h:''};
+function addGate(){
+ const h=ACC.me||MY(),path=h?'/user/'+h+'/add-component':'/add-component',shown=SITE.replace(/^https?:\/\//,'')+path;
+ sheet(`<h3>Add a component</h3><p style="margin:0 0 10px;font-size:14px;line-height:1.5;color:#555">Components are published on the Munari website. Every submission is reviewed before it appears.</p><div class="dest">You will be redirected to<br><b>${esc(shown)}</b></div><label class="ck"><input type="checkbox" id="rt"><i></i><span>I confirm that I have all the rights to upload this component, and I release it under CC0 (public domain).</span></label><button class="go" id="rgo" disabled>Continue</button><button class="lnk2" id="rno">Cancel</button>`);
+ $('#rt').onchange=e=>{$('#rgo').disabled=!e.target.checked};
+ $('#rno').onclick=close;
+ $('#rgo').onclick=()=>{if(!$('#rt').checked)return;window.open(SITE+path,'_blank','noopener');close()}}
 function setTab(t){
- if(t==='add'&&SITE_ON){window.open(SITE+'/add-component','_blank','noopener');return}
+ if(t==='add'&&SITE_ON){addGate();return}
  $('#app').classList.toggle('prof',t==='profile');
  if(!['explore','add','profile'].includes(t))return setTabBase(t);
  tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
@@ -479,7 +497,7 @@ function addComp(){const n=draft.n.trim(),h=clean(draft.h.trim()),c=draft.c.trim
 /* Configuration: set REPO and SITE to your own values before publishing. */
 const REPO='https://github.com/skestudios/Munari'; /* your GitHub repository URL */
 const VER='1.3.0',LICENSE='MIT';
-const SITE='https://example.com'; /* your deployed site, e.g. https://munari.yourdomain.com */
+const SITE='https://munari.skestudio.in'; /* your deployed site, e.g. https://munari.yourdomain.com */
 const SITE_ON=!/example\.com/.test(SITE);
 /* Weekly content: shards published to this repo's data/ folder (see scripts/export.mjs). Empty until REPO is set. */
 const BRANCH='main',MAX_REMOTE=2000;
@@ -497,8 +515,24 @@ async function loadRemote(){
    for(const l of t.split('\n')){if(!l||added>=MAX_REMOTE)continue;let r;try{r=JSON.parse(l)}catch(e){continue}
     if(have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
     C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}}
-  if(added){N=C.length;buildFeed();upd();toast(added+' new components')}
+  if(added){N=C.length;rehold();buildFeed();upd();toast(added+' new components')}
  }catch(e){/* offline or no data yet: keep what we have */}
+}
+/* Community components: approved items from the website's API (CORS enabled), so the app and the site show the same gallery. */
+/* GitHub account: only when this page is served by the site itself, so the sign-in cookie never leaves the site. */
+const ACC={on:false,me:null,cfg:false,rev:0,tm:0,quiet:false};
+const API=SITE_ON?SITE:(/^https?:$/.test(location.protocol)&&!/^(localhost|127\.)/.test(location.hostname)?location.origin:'');
+ACC.on=!!API&&API===location.origin;
+async function loadSite(){
+ if(!API)return;
+ try{
+  const rows=await (await fetch(API+'/api/components?limit=100')).json();
+  if(!Array.isArray(rows))return;
+  const have=new Set(C.map(c=>c.id));let added=0;
+  for(const r of rows){if(!r||have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
+   C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:Number(r.v)||0,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
+  if(added){N=C.length;rehold();buildFeed();upd();if(tab==='explore'){$('#count').textContent=`${N} items`;fillGrid()}}
+ }catch(e){/* offline or site unreachable: keep what we have */}
 }
 let pt='saved';
 const ME_KEYS=['name','role','bio','loc','gh','web'];
@@ -528,7 +562,7 @@ const ik=(p,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="no
 const IC={user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',trophy:'<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H4v1a3 3 0 0 0 4 3M16 6h4v1a3 3 0 0 1-4 3M12 13v4M8 20h8M10 17h4"/>',palette:'<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 0 0 3-3c0-5-4-11-8-11z"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16" cy="11" r="1"/>',lib:'<path d="M6 4h12v17l-6-4-6 4z"/>',chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',db:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',restore:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 8v4l3 2"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',star:I_STAR,bug:I_BUG,fork:I_FORK,gh:I_GH,dl:I_DL,ul:I_UL,gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'};
 const CH=ik('<path d="M9 6l6 6-6 6"/>',20);
 const SET=[
- ['Account',[['profile','user','Profile']]],
+ ['Account',[['profile','user','Profile']].concat(ACC.on?[['acct','gh','GitHub account']]:[])],
  ['Interface',[['look','palette','Appearance','Animations and hints']]],
  ['Privacy & security',[['priv','shield','Privacy','What stays on this device']]],
  ['Storage & data',[['store','db','Storage'],['backup','restore','Backup & import','Export or restore your data']]],
@@ -552,7 +586,7 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
  const cats={};lk.forEach(k=>cats[C[k].cat]=(cats[C[k].cat]||0)+1);
  const top=Object.entries(cats).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=top.length?top[0][1]:1;
  const earned=BADGES.filter(b=>b[2]()).length,kb=((localStorage.getItem(LS)||'').length/1024).toFixed(1);
- const dyn={profile:`${m.name||'You'} · ${pct}% complete`,ach:`${earned} of ${BADGES.length} earned`,look:'Animations and hints',lib:`${mine.length} added · ${lk.length} liked · ${sv.length} saved`,taste:lk.length?`${word(avg)} · average ${avg}`:'Like a few components first',priv:'What stays on this device',store:`${C.length} components · ${kb} KB used`,backup:'Export or restore your data',about:`Version ${VER} · ${LICENSE} license`};
+ const dyn={profile:`${m.name||'You'} · ${pct}% complete`,ach:`${earned} of ${BADGES.length} earned`,look:'Animations and hints',lib:`${mine.length} added · ${lk.length} liked · ${sv.length} saved`,taste:lk.length?`${word(avg)} · average ${avg}`:'Like a few components first',priv:ACC.on?'What is stored and where':'What stays on this device',acct:ACC.me?'Signed in as @'+ACC.me:'Sign in to sync',store:`${C.length} components · ${kb} KB used`,backup:'Export or restore your data',about:`Version ${VER} · ${LICENSE} license`};
  const tg=(k,t,s)=>`<div class="si"><span class="tx"><b>${t}</b><small>${s}</small></span><button class="tg${m[k]?' on':''}" data-sw="${k}" aria-label="${t}"></button></div>`;
  const row=(k,del)=>`<div class="si"><button class="rowin" data-go="${k}">${ring(C[k].v)}<span class="tx"><b>${esc(C[k].n)}</b><small>${esc(C[k].cat)} · ${word(C[k].v)}</small></span></button>${del?`<button class="x" data-del="${C[k].id}">Delete</button>`:''}</div>`;
  const meta=[m.loc,'Joined '+fmtDate(m.joined)].filter(Boolean).map(esc).join(' · ');
@@ -562,6 +596,7 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
  const sx=(k,a,b,p,v,t)=>`<button class="sx" ${k?`data-lib="${k}"`:'style="cursor:default"'} aria-label="${t}" title="${t}"><i style="--a:${a};--b:${b}">${ik(p,21)}</i><b>${v}</b></button>`;
  const ME=`<div class="ph"><div class="h2">Profile</div><button class="gear" id="gear" aria-label="Settings">${ik(IC.gear,22)}</button></div>
  <div class="hero"><button class="av" data-sp="profile" aria-label="Edit profile"><i>${esc((m.name||'?').trim().charAt(0)||'?')}</i></button><h3>${esc(m.name||'You')}</h3><div class="hd">@${esc(handle)}${m.role?' · '+esc(m.role):''}</div>${m.bio?`<p class="bio">${esc(m.bio)}</p>`:''}<div class="hd" style="margin-top:10px;color:var(--subtle)">${meta}</div>${lnk2?`<div class="ics">${lnk2}</div>`:''}</div>
+ ${SITE_ON&&!ACC.me&&(!ACC.on||ACC.cfg)?`<div class="sc" style="padding:16px;margin-bottom:14px"><b style="display:block;font-size:15px;margin-bottom:4px">Sign in with GitHub</b><small style="display:block;color:var(--muted);line-height:1.45;margin-bottom:12px">Sync likes, saves and profile across devices and publish under your GitHub name.</small><button class="go" id="sgn2">Sign in with GitHub</button><small style="display:flex;gap:7px;align-items:flex-start;margin-top:12px;color:var(--muted);line-height:1.45"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span>Safe to sign in: GitHub only confirms who you are. We never see your password, email or repositories, and never post for you. Sign out or delete your account any time.</span></small></div>`:''}
  <div class="sxs">${sx('liked','#ffa0ae','#ff4d6d','<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',lk.length,'Liked')}${sx('saved','#7fb0ff','#3d7ff5',IC.lib,sv.length,'Saved')}${sx('added','#b9e86a','#7fb826','<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 9v6M9 12h6"/>',mine.length,'Added')}${sx('','#ffc97a','#ff9a1f','<path d="M4 18a8 8 0 1 1 16 0M12 18l4-5"/>',lk.length?word(avg):'–','Taste')}</div>
  <button class="row2" id="axt" style="width:100%;text-align:left;font-family:inherit;cursor:pointer"><span class="t">Achievements<small>${earned} of ${BADGES.length} earned</small></span><span style="display:flex;gap:5px">${BADGES.map(b=>`<span class="led" style="${b[2]()?'':'filter:grayscale(1);opacity:.4'}"></span>`).join('')}</span></button>
  ${ax?`<div class="bg" style="margin-bottom:10px">${BADGES.map(([n,d,f])=>`<div class="b1${f()?' on':''}"><span class="led"></span><span><b>${n}</b><small>${d}</small></span></div>`).join('')}</div>`:''}
@@ -575,7 +610,8 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
   <div id="sres">${items(sq.trim().toLowerCase())}</div><div style="height:16px"></div>`);
  else if(sp==='profile')h=shell('Profile',`<div class="bigav"><div class="av"><i>${esc((m.name||'?').trim().charAt(0)||'?')}</i></div><small>@${esc(handle)} · ${pct}% complete</small></div>${[['Name','pn','name',20,'Your name'],['Role','pr','role',40,'e.g. Frontend developer'],['Bio','pb','bio',120,'A line about you'],['Location','pl','loc',30,'City, Country'],['GitHub username','pg','gh',39,'octocat'],['Website','pw','web',80,'yourname.dev']].map(([l,id,k,mx,ph])=>`<label class="fld"><span>${l}</span><input class="in" id="${id}" maxlength="${mx}" placeholder="${ph}" value="${esc(m[k]||'')}" autocomplete="off"></label>`).join('')}<button class="go" id="ps">Save profile</button><div style="height:16px"></div>`);
  else if(sp==='look')h=shell('Appearance',`<div class="sc">${tg('hint','Swipe hint','Show "Swipe up for next" on the feed')}${tg('calm','Calm mode','Turn off animations and transitions')}</div>`);
- else if(sp==='priv')h=shell('Privacy',`<div class="sc"><div class="si"><span class="tx"><b>Local only</b><small>Your profile, likes, saves and components are stored in this browser. Nothing is sent to a server.</small></span></div><div class="si"><span class="tx"><b>Sandboxed code</b><small>Added components run in a sandbox. Scripts, links and outside images are removed.</small></span></div></div><div class="sl">Activity</div><div class="sc">${act('clr','trash','Clear likes and saves','Keeps your added components')}</div>`);
+ else if(sp==='acct')h=ACC.me?shell('GitHub account',`<div class="sc"><div class="si"><span class="tx"><b>@${esc(ACC.me)}</b><small>Likes, saves and profile sync to this account. Components you add stay on this device.</small></span></div></div><div class="sc">${act('so','user','Sign out','This device only')}${act('soa','shield','Sign out everywhere','Every device and browser')}</div><div class="sl">Danger zone</div><div class="sc">${act('dac','trash','Delete account','Removes synced data and components you published')}</div>`):shell('GitHub account',`<p class="sp">Sign in with GitHub to publish under your GitHub name and to sync likes, saves and profile across devices. GitHub only confirms who you are. We never see your email or repositories.</p>${ACC.cfg?'<button class="go" id="sgn">Sign in with GitHub</button>':'<p class="sp">Sign-in is not set up on this site yet.</p>'}`);
+ else if(sp==='priv')h=shell('Privacy',`<div class="sc"><div class="si"><span class="tx">${ACC.on?'<b>Local first</b><small>Your profile, likes, saves and components are stored in this browser. If you sign in with GitHub, likes, saves and profile are also stored on this site so they sync. Added components stay here until you publish them.</small>':'<b>Local only</b><small>Your profile, likes, saves and components are stored in this browser. Nothing is sent to a server.</small>'}</span></div><div class="si"><span class="tx"><b>Sandboxed code</b><small>Added components run in a sandbox. Scripts, links and outside images are removed.</small></span></div></div><div class="sl">Activity</div><div class="sc">${act('clr','trash','Clear likes and saves','Keeps your added components')}</div>`);
  else if(sp==='store')h=shell('Storage',`<div class="stats" style="margin-top:8px"><div class="stat"><b>${C.length}</b><span>Items</span></div><div class="stat"><b>${kb}</b><span>KB used</span></div><div class="stat"><b>${mine.length}</b><span>Yours</span></div></div><div class="sl">Danger zone</div><div class="sc">${act('rst','trash','Reset everything','Removes likes, saves, components and profile')}</div>`);
  else if(sp==='backup')h=shell('Backup & import',`<p class="sp">Back up your profile and added components as a JSON file, or restore them on another device.</p><div class="sc">${act('ex','dl','Export backup','Save munari-profile.json')}${act('im','ul','Import backup','Merge a Munari export into this device')}</div><input type="file" id="imf" accept="application/json,.json" hidden>`);
  else if(sp==='about')h=shell('About Munari',`<div class="oss"><div class="ossh"><b>Munari</b><span>v${VER} · ${LICENSE}</span></div><p>A community-built browser for UI components. Open source and free to use.</p></div><div class="sl">Community</div><div class="sc">${link(REPO,'star','Star on GitHub','Show your support')}${link(REPO+'/issues','bug','Report an issue','Bugs and feature requests')}${link(REPO+'/fork','fork','Fork the project','Make it your own')}${link(REPO+'/blob/main/CONTRIBUTING.md','gh','Contribute','Read the contributing guide')}</div>`);
@@ -592,10 +628,15 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
  if($('#axt'))$('#axt').onclick=()=>{ax=!ax;renderProfile()};
  if($('#lall'))$('#lall').onclick=()=>{lall=!lall;renderProfile()};
  if($('#gear'))$('#gear').onclick=()=>{bk='me';sp='';renderProfile();list.scrollTop=0};
+ if($('#sgn'))$('#sgn').onclick=()=>{location.href=API+'/auth/github?next=home'};
+ if($('#sgn2'))$('#sgn2').onclick=()=>{const u=API+'/auth/github?next=home';if(ACC.on)location.href=u;else{window.open(u,'_blank','noopener');toast('Opening GitHub sign-in in your browser')}};
+ if($('#so'))$('#so').onclick=()=>signOut(false);
+ if($('#soa'))$('#soa').onclick=()=>signOut(true);
+ if($('#dac'))$('#dac').onclick=delAccount;
  if($('#ex'))$('#ex').onclick=exportData;
  if($('#im')){$('#im').onclick=()=>$('#imf').click();$('#imf').onchange=importData}
- if($('#clr'))$('#clr').onclick=()=>{liked.clear();saved.clear();persist();restore();renderProfile();toast('Likes and saves cleared')};
- if($('#rst'))$('#rst').onclick=()=>{sheet(`<h3>Reset Munari?</h3><p style="margin:0 0 14px;font-size:14px;line-height:1.5;color:#555">This removes your likes, saves, added components and profile from this device.</p><button class="go" id="rsy">Reset everything</button>`);$('#rsy').onclick=()=>{try{localStorage.removeItem(LS)}catch(e){}location.reload()}}}
+ if($('#clr'))$('#clr').onclick=()=>{liked.clear();saved.clear();S.liked=[];S.saved=[];persist();restore();renderProfile();toast('Likes and saves cleared')};
+ if($('#rst'))$('#rst').onclick=()=>{sheet(`<h3>Reset Munari?</h3><p style="margin:0 0 14px;font-size:14px;line-height:1.5;color:#555">This removes your likes, saves, added components and profile from this device.</p><button class="go" id="rsy">Reset everything</button>`);$('#rsy').onclick=()=>{try{localStorage.removeItem(LS);if(ACC.me)localStorage.removeItem('kit.rev.'+ACC.me)}catch(e){}location.reload()}}}
 
 function exportData(){persist();
  const d={app:'munari',version:1,exported:new Date().toISOString(),me:S.me,user:S.user,liked:S.liked,saved:S.saved};
@@ -628,7 +669,38 @@ document.addEventListener('click',e=>{
   i=Math.max(0,Math.min(i,N-1));persist();buildFeed();tab==='saved'?(renderLibrary(),$('#count').textContent=saved.size+' saved'):(renderProfile(),$('#count').textContent='you');toast('Deleted')}});
 
 document.addEventListener('click',e=>{const l=e.target.closest('[data-lib]');if(l){pt=l.dataset.lib;setTab('saved')}});
-persist();buildFeed();upd();loadRemote();
+/* Sync. Likes, saves and profile follow you once you sign in. Rules: first time on a device = combine both sides;
+   later = the newest revision wins; if two devices write at once the server says so (409) and we combine and retry. */
+const jf=(p,o)=>fetch(API+p,Object.assign({credentials:'same-origin'},o,{headers:{'content-type':'application/json'}})).then(async r=>({ok:r.ok,s:r.status,d:await r.json().catch(()=>({}))}));
+const revKey=()=>'kit.rev.'+ACC.me,uniq=(a,b)=>[...new Set([...(a||[]),...(b||[])])];
+const getRev=()=>{try{return+localStorage.getItem(revKey())||0}catch(e){return 0}};
+const setRev=n=>{ACC.rev=n;try{localStorage.setItem(revKey(),String(n))}catch(e){}};
+const pack=()=>({liked:S.liked,saved:S.saved,me:{name:S.me.name,role:S.me.role,bio:S.me.bio,loc:S.me.loc,gh:S.me.gh,web:S.me.web,hint:S.me.hint,calm:S.me.calm}});
+function take(d,merge){d=d||{};const m=d.me||{},str=k=>typeof m[k]==='string'?m[k]:'';
+ S.liked=uniq(merge?S.liked:[],d.liked);S.saved=uniq(merge?S.saved:[],d.saved);
+ liked.clear();saved.clear();ids(S.liked).forEach(k=>liked.add(k));ids(S.saved).forEach(k=>saved.add(k));
+ if(merge){['role','bio','loc'].forEach(k=>{if(!S.me[k])S.me[k]=str(k)});if(!S.me.name||S.me.name==='You')S.me.name=str('name')||S.me.name;if(!S.me.gh)S.me.gh=ghUser(str('gh'));if(!S.me.web)S.me.web=webUrl(str('web'))}
+ else{Object.assign(S.me,{name:str('name')||'You',role:str('role'),bio:str('bio'),loc:str('loc'),gh:ghUser(str('gh')),web:webUrl(str('web'))});if(typeof m.hint==='boolean')S.me.hint=m.hint;if(typeof m.calm==='boolean')S.me.calm=m.calm}
+ ACC.quiet=true;persist();ACC.quiet=false;shown()}
+function shown(){restore();if(tab==='profile')renderProfile();else if(tab==='saved')renderLibrary()}
+function rehold(){if(!ACC.me&&!S.liked.length&&!S.saved.length)return;let ch=0;for(const[a,set]of[[S.liked,liked],[S.saved,saved]])for(const id of a){const j=C.findIndex(c=>c.id===id);if(j>=0&&!set.has(j)){set.add(j);ch=1}}if(ch){ACC.quiet=!ACC.me;persist();ACC.quiet=false;shown()}}
+function qpush(){if(!ACC.me||ACC.quiet)return;clearTimeout(ACC.tm);ACC.tm=setTimeout(()=>push(0),1500)}
+async function push(again){if(!ACC.me)return;const r=await jf('/api/sync',{method:'PUT',body:JSON.stringify({rev:ACC.rev,data:pack()})}).catch(()=>null);if(!r)return;
+ if(r.ok){setRev(r.d.rev);return}
+ if(r.s===409&&!again&&r.d.data){take(r.d.data,true);setRev(r.d.rev);return push(1)}
+ if(r.s===401){ACC.me=null;shown()}}
+async function account(){if(!ACC.on)return;const r=await jf('/api/me').catch(()=>null);if(!r||!r.ok)return;
+ ACC.cfg=!!r.d.configured;if(!r.d.username){if(ACC.cfg&&typeof renderProfile==='function'&&sp==='me')renderProfile();return}
+ ACC.me=r.d.username;ACC.rev=getRev();const g=await jf('/api/sync').catch(()=>null);if(!g||!g.ok)return;
+ if(g.d.rev===0){await push(0)}
+ else if(!ACC.rev){take(g.d.data,true);setRev(g.d.rev);await push(0)}
+ else if(g.d.rev>ACC.rev){take(g.d.data,false);setRev(g.d.rev)}
+ shown()}
+async function signOut(all){await jf('/auth/logout',{method:'POST',body:JSON.stringify({all:!!all})}).catch(()=>{});ACC.me=null;sp='';renderProfile();toast('Signed out')}
+function delAccount(){sheet(`<h3>Delete account?</h3><p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#555">This permanently deletes your synced data and every component you published on the site. Type <b>${esc(ACC.me)}</b> to confirm.</p><input class="in" id="dcf" autocomplete="off" placeholder="Your username"><button class="go" id="dgo">Delete account</button>`);
+ $('#dgo').onclick=async()=>{const r=await jf('/api/me',{method:'DELETE',body:JSON.stringify({confirm:$('#dcf').value.trim()})}).catch(()=>null);
+  if(r&&r.ok){try{localStorage.removeItem(revKey())}catch(e){}ACC.me=null;close();sp='';renderProfile();toast('Account deleted')}else toast('Could not delete. Check the username.')}}
+persist();buildFeed();upd();loadRemote();loadSite();account();
 /* Offline support when served from the website over https (not in the Android/desktop wrappers). */
 if('serviceWorker' in navigator&&location.protocol==='https:'&&location.hostname!=='localhost')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

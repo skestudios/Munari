@@ -3,8 +3,11 @@
 
 export const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];
 export const USER_RE = /^[a-z0-9_-]{3,24}$/;
-export const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
+export const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
 export const LIMITS = { html: 6000, css: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 30000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
+
+// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.
+export const cleanQuery = x => String(x ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
 
 // Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.
 export function cleanTags(x) {
@@ -18,6 +21,8 @@ export function cleanTags(x) {
   return out.join(',');
 }
 
+// Same colour scale as the app's intensity ring: green (calm) to red (loud).
+export const ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;
 export const word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');
 export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -106,4 +111,26 @@ export function gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {
   const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x="${x}" y="${y}">${t}</text>`).join('');
   const safeId = String(id).replace(/[^\w-]/g, '');
   return `<div class="gauge-housing" style="--c:${c}"><div class="gauge-bezel"><div class="gauge-face"><svg class="gauge-svg" viewBox="0 0 236 236" aria-hidden="true"><defs><filter id="gf-${safeId}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="118" cy="118" r="102" fill="none" stroke="#dde2e9" stroke-width="1"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="#e1e5eb" stroke-width="6" stroke-linecap="round"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" filter="url(#gf-${safeId})" stroke-dasharray="428" stroke-dashoffset="${(428 * (1 - f)).toFixed(1)}"/><g>${ticks}</g><g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="9" fill="#8a919c" text-anchor="middle">${nums}</g></svg><div class="needle-assembly" style="transform:rotate(${a.toFixed(1)}deg)"><div class="needle-blade"></div></div><div class="needle-cap"></div><div class="gauge-readout"><div class="readout-mode">${esc(label)}</div><div><span class="readout-value">${v}</span><span class="readout-unit">${esc(unit)}</span></div></div><div class="gauge-glass"></div></div></div></div>`;
+}
+
+// ---------- Account sync ----------
+// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.
+export const SYNC = { ids: 2000, bytes: 120000 };
+const SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;
+const GH_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+export function cleanSync(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);
+  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '');
+  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};
+  const web = t(m.web, 80);
+  return {
+    liked: ids(d.liked), saved: ids(d.saved),
+    me: {
+      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),
+      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',
+      web: /[\s<>"'`\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,
+      hint: m.hint !== false, calm: m.calm === true,
+    },
+  };
 }

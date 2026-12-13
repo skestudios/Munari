@@ -12,6 +12,7 @@ Munari is a community gallery of small UI components, published under CC0.
 | Standalone app | `app/munari.html` | One dependency-free HTML file |
 | Installable app and native builds | `public/app/`, `wrappers/` | PWA, Capacitor (Android, iOS), Electron (Windows, macOS, Linux) |
 | Published content | `data/` | JSONL shards, generated weekly |
+| Home page | `public/index.html` | Generated copy of `app/munari.html` that starts on Explorer; served as a static asset at `/` |
 | Previews | `preview/` | Generated (not committed), runs the real Worker code in the browser |
 
 ## Request flow
@@ -28,7 +29,8 @@ Munari is a community gallery of small UI components, published under CC0.
 - `src/d1store.js` (production) and `src/memstore.js` (tests and previews) implement the same interface. Change both together; `store.addComponent` returns `'ok' | 'cap' | 'pending'`.
 - `src/pages.js` renders server-side pages. Styling for every page lives there.
 - `public/assets/shared.js` is the single source for sanitising (`cleanHtml`, `okCss`), limits and shared helpers such as `gauge()`. The server, the browser and the tests all import it. Do not duplicate it.
-- `public/assets/*.js` is browser code for individual pages.
+- `public/assets/*.js` is browser code for individual pages. `browse.js` handles the Explorer: instant filter, Enter-to-search, and the component sheet (dial, View code, Copy code); navigation goes through `window.__go` so the previews keep working.
+- `store.list` accepts `cat` (exact category) and `q` (text matched against name, tags and description, wildcards escaped). Keep both stores identical.
 - `scripts/export.mjs` and `scripts/lib/export.mjs` generate `data/`. Never edit `data/` by hand.
 - `scripts/build-preview.mjs` bundles the Worker and pages into `preview/web.html` and copies the app to `preview/app.html` and `public/app/index.html`.
 - `scripts/make-icons.mjs` draws the app icons as PNG files with no dependencies.
@@ -52,6 +54,8 @@ New components are `pending`. Public reads, the API and the export use `approved
 
 ### Authentication
 Tokens are stored only as hashes, compared in constant time, never logged and never placed in URLs.
+
+GitHub sign-in lives in `src/auth.js` (routes `/auth/*`, `/api/me`, `/api/me/claim`, `/api/sync`). Store methods are in both `d1store.js` and `memstore.js`. Tests fake GitHub through `env.ghFetch`. Rules to keep: state is single use and cookie-bound; every cookie-authenticated write goes through `sameSite()`; never store or log GitHub's token; sync data goes through `cleanSync()`.
 
 ### Abuse controls
 Keep rate limits, size caps, same-origin checks and generic 500 responses.
