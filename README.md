@@ -1,88 +1,145 @@
+<div align="center">
+
 # Munari
 
-A community gallery of tiny UI components. Two parts, one repo:
+**An open gallery of small, copy-ready UI components.**
+Browse, swipe, and publish HTML/CSS snippets. Every component is CC0.
 
-| Part | Path | What it is |
-| --- | --- | --- |
-| **Web app** | `src/`, `public/` | Cloudflare Worker + D1. Browse, publish and share components. |
-| **Mobile-style app** | `app/munari.html` | Single-file app. Served at `/app/` as an installable web app; built into Android, Windows, Mac, Linux and iOS apps by GitHub Actions (see [wrappers/README.md](wrappers/README.md)). |
+[![CI](https://github.com/skestudios/Munari/actions/workflows/ci.yml/badge.svg)](https://github.com/skestudios/Munari/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/skestudios/Munari?include_prereleases)](https://github.com/skestudios/Munari/releases)
+[![Code: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Components: CC0](https://img.shields.io/badge/components-CC0-lightgrey.svg)](#licence)
 
-Try both without installing anything: run `npm run build`, then open `preview/app.html` and `preview/web.html` in a browser. The CI run also publishes them as a downloadable artifact.
+[Website](#website) · [Download](#download) · [Self-hosting](#self-hosting) · [API](#api) · [Contributing](CONTRIBUTING.md)
 
-## Routes
+</div>
 
-| URL | What it does |
+---
+
+## Overview
+
+Munari is a community library of tiny UI components: buttons, toggles, cards, loaders and more. Each one is a few lines of HTML and CSS that you can preview live and copy into your own project, with no licence strings attached.
+
+- **Safe by design.** Submissions are sanitised against an allow-list, reviewed by a moderator, and rendered only inside sandboxed iframes.
+- **Free to use.** All components are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- **Runs anywhere.** A website, an installable web app, and native apps for Android, Windows, macOS, Linux and iOS.
+- **Open data.** Approved components are published to [`data/`](data/) as plain JSONL files with checksums, so you can read, search or mirror the whole collection.
+- **Cheap to host.** One Cloudflare Worker and one D1 database.
+
+## Website
+
+The site lets visitors browse the latest components, view author profiles and submit their own. New submissions are held for review and appear only after approval.
+
+Installable web app: open `/app/` on the deployed site and use *Install* (Chrome, Edge, Android) or *Share → Add to Home Screen* (Safari on iPhone and iPad).
+
+## Download
+
+Prebuilt apps are attached to each [release](https://github.com/skestudios/Munari/releases).
+
+| Platform | File |
 | --- | --- |
-| `/` | Browse the latest components (paged with `?before=`) |
-| `/add-component` | Publish a component |
-| `/profile/user/<username>` | Public profile and that user's components |
-| `GET /api/components?user=&limit=&before=` | JSON feed of **approved** components, CORS enabled, max 100 |
-| `/admin` | Review queue (needs `ADMIN_KEY`) |
-| `GET /api/admin/queue`, `POST /api/admin/review`, `GET /api/admin/export` | Admin API (bearer `ADMIN_KEY`) |
-| `POST /api/components` | Submit for review (JSON body incl. `license: true`, `Authorization: Bearer <token>` after the first post) |
-| `DELETE /api/components/<id>` | Remove one of your components (bearer token) |
-| `GET /healthz` | Liveness check |
+| Android | `.apk` |
+| Windows | `.exe` installer and portable |
+| macOS | `.dmg` |
+| Linux | `.AppImage`, `.deb` |
+| iOS | Install the web app from Safari (see above) |
 
-## Quick start
+Builds are not yet code-signed, so your operating system may show a warning the first time you open them:
+
+- **Windows:** SmartScreen shows "unknown publisher". Choose *More info*, then *Run anyway*.
+- **macOS:** right-click the app and choose *Open* the first time.
+- **Linux:** `chmod +x Munari-*.AppImage && ./Munari-*.AppImage`, or install the `.deb`.
+- **Android:** allow installs from your browser or file manager when prompted.
+
+## Self-hosting
+
+Requirements: Node.js 20+, a Cloudflare account.
 
 ```bash
+git clone https://github.com/skestudios/Munari.git
+cd Munari
 npm install
-npm test                 # sanitiser + API tests
-npm run build            # generate preview/ and the app icons
+npx wrangler login
+npx wrangler d1 create kit-db      # paste the returned id into wrangler.toml
+npm run db:init
+npx wrangler secret put ADMIN_KEY  # 32+ random characters
+npm run deploy
+```
+
+Then, in `app/munari.html`, set `REPO` (your GitHub repository URL) and `SITE` (your deployed URL) near the top of the script, and commit.
+
+Recommended after deploying:
+
+1. Add your domain under *Workers → munari-site → Domains & Routes*.
+2. Add a Cloudflare rate-limiting rule for `POST /api/components`.
+3. Protect `/admin*` with Cloudflare Access.
+
+### Local development
+
+```bash
+npm test                          # unit and API tests
+npm run build                     # generate previews and icons (git-ignored)
 npm run db:init:local && npm run dev
 ```
 
-## Deploy
+`npm run build` also produces `preview/web.html` and `preview/app.html`: self-contained pages that run the real Worker code in the browser, with sample data.
 
-1. `npx wrangler login`
-2. `npx wrangler d1 create kit-db`, paste the id into `wrangler.toml`
-3. `npm run db:init` (new database) or `npm run db:migrate` (existing one)
-4. `npx wrangler secret put ADMIN_KEY` (use 32+ random characters)
-5. `npm run deploy`
-6. Dashboard → Workers → munari-site → Domains & Routes → add your domain
-7. In `app/munari.html` set `REPO` and `SITE` (see the configuration comment near the top of the script), then commit
+### Moderation and publishing
 
-## Moderation and weekly content
+Every submission starts as *pending*. Open `/admin`, enter your key, then approve or reject. A weekly GitHub Actions workflow (**Weekly export**) re-validates approved components and writes them to `data/`. It needs the repository secrets `SITE` and `ADMIN_KEY`; set the repository variable `PAUSE=1` to stop it.
 
-Submissions start as *pending*. Open `/admin`, paste your key, then approve or reject. Every Sunday the **Weekly export** workflow (needs repo secrets `SITE`, `ADMIN_KEY`) writes newly approved components into `data/` and tags the release. Set repo variable `PAUSE=1` to stop it. The app reads that data straight from GitHub; `data/INDEX.md` describes the layout. All components are CC0.
+## API
 
-## How usernames work
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/components?user=&limit=&before=` | Approved components as JSON. CORS enabled, max 100 per page. |
+| `POST /api/components` | Submit a component for review. JSON body with `license: true`. |
+| `DELETE /api/components/<id>` | Remove one of your components (bearer token). |
+| `GET /healthz` | Liveness check. |
+| `GET /api/admin/queue?status=` | Moderation queue (bearer `ADMIN_KEY`). |
+| `POST /api/admin/review` | Approve, reject or delete (bearer `ADMIN_KEY`). |
+| `GET /api/admin/export` | Export feed (bearer `ADMIN_KEY`). |
 
-The first post under a username claims it and returns a secret token, kept in that browser's localStorage and shown once on screen. Later posts and deletes send it as a bearer token. It can be pasted into the form to post from another device. Tokens are stored only as SHA-256 hashes. A real login (e.g. GitHub OAuth) is the natural next step.
+The first submission under a username claims it and returns a secret token that is stored only as a SHA-256 hash. Send it as `Authorization: Bearer <token>` for later posts and deletes.
 
-## Security model
+## Open data
 
-See [SECURITY.md](SECURITY.md). In short: allow-list HTML and CSS sanitising, sandboxed iframes with a no-script/no-network CSP, strict page CSP, per-IP rate limits, atomic per-user caps, same-origin write checks.
+Published components live in [`data/`](data/). Start at `data/INDEX.md`; per-category TSV indexes hold one line per component, and `data/manifest.json` lists every shard with its SHA-256 checksum.
 
-## Project layout
+## Project structure
 
 ```
-src/            Worker: app.js (routes + API), pages.js, d1store.js, memstore.js
-public/assets/  Browser code + shared.js (sanitiser, used by server, browser, tests)
-app/            Standalone mobile-style app (source of truth)
-wrappers/       Electron (desktop) and Capacitor (Android/iOS) wrappers, built by workflows in .github/workflows/
-preview/        Generated zero-install previews (git-ignored, built by `npm run build`)
+src/            Cloudflare Worker: routes, API, pages, D1 and in-memory stores
+public/assets/  Browser code and the shared sanitiser
+app/            Standalone single-file app (source of truth)
+wrappers/       Electron (desktop) and Capacitor (Android, iOS) wrappers
+data/           Published components, generated weekly
+migrations/     SQL migrations for existing databases
 test/           node:test suites
 docs/           Architecture and conventions
-data/           Published components (generated weekly by CI)
-migrations/     SQL migrations for existing databases
 ```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design and [wrappers/README.md](wrappers/README.md) for building the native apps.
+
+## Security
+
+Untrusted HTML and CSS never run in the page: they are allow-listed, then shown in a sandboxed iframe with a no-script, no-network policy. Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
-- Components written with Tailwind CSS.
-- Components for other frameworks and languages (for example React, Vue, Svelte and web components).
-- Search, tags and collections.
-- Sign-in with GitHub.
+- [ ] Tailwind CSS components
+- [ ] Other frameworks and formats (React, Vue, Svelte, web components)
+- [ ] Search, tags and collections
+- [ ] Sign in with GitHub
+- [ ] Signed desktop and mobile builds
 
-Today every component is plain HTML and CSS, rendered in a sandbox. Support for more formats is planned and will keep the same moderation and sandboxing rules.
+Today every component is plain HTML and CSS. New formats will keep the same moderation and sandboxing rules.
 
-## Known limitations
+## Contributing
 
-- Identity is token based. A full login system is the natural next step.
-- Components removed after they were exported stay in `data/` until pruned by hand.
-- Desktop and Android builds are unsigned; iOS distribution requires an Apple Developer account. See [wrappers/README.md](wrappers/README.md).
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md), then open an issue or a pull request. Notable changes are listed in the [changelog](CHANGELOG.md).
 
-## Contributing & licence
+## Licence
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md). Released under the [MIT licence](LICENSE).
+- **Code** is released under the [MIT Licence](LICENSE).
+- **Components** published through Munari, including everything in `data/`, are dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Submitters confirm this when they publish.

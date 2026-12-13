@@ -1,7 +1,8 @@
-# Building the apps (no installs, everything on GitHub)
+# Building the native apps
 
-The app is one file, `app/munari.html`. GitHub's own servers wrap it for each platform.
-Open the repo's **Actions** tab, pick a workflow on the left, press **Run workflow**, wait a few minutes, then download the file from **Artifacts** at the bottom of the finished run.
+The app is one file, `app/munari.html`. These wrappers package it for each platform. Prebuilt files are attached to each [release](https://github.com/skestudios/Munari/releases); this page is for maintainers and anyone building from source.
+
+The workflows run on GitHub Actions. Open the **Actions** tab, pick a workflow, press **Run workflow**, then download the file from **Artifacts** when the run finishes.
 
 | Workflow | Produces | Notes |
 | --- | --- | --- |
@@ -10,7 +11,7 @@ Open the repo's **Actions** tab, pick a workflow on the left, press **Run workfl
 | Build iOS | simulator `.app` zip | Experimental, simulator only. |
 | (website) | Installable web app at `<your site>/app/` | Works on every platform, including iPhone. |
 
-## Installing the unsigned builds
+## Installing unsigned builds
 - **Windows:** SmartScreen says "unknown publisher". Choose *More info* then *Run anyway*.
 - **Mac:** open the `.dmg`, drag Munari to Applications, then right-click the app and choose *Open* the first time. Apple Silicon and Intel get separate builds from the same run only if you add `--x64 --arm64` to the workflow; by default you get the build for the GitHub runner (Apple Silicon).
 - **Linux:** `chmod +x Munari-*.AppImage && ./Munari-*.AppImage`, or install the `.deb`.

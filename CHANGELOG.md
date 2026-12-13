@@ -5,11 +5,14 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- `CODE_OF_CONDUCT.md`, repository metadata in `package.json`, and a CC0 notice for `data/`.
 - `docs/ARCHITECTURE.md`: architecture, conventions and release checklist.
 - Roadmap section in the README.
 - `scripts/make-icons.mjs` and `npm run build`: icons and previews are generated at deploy and CI time instead of being committed.
 
 ### Changed
+- README rewritten for users and contributors: download, self-hosting, API, roadmap and licence sections.
+- `wrappers/README.md` reframed as a build guide.
 - `preview/`, `public/app/index.html` and icon images are no longer committed. CI publishes the previews as an artifact.
 
 ## [1.3.0] - 2026-12-12

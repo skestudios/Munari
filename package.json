@@ -1,11 +1,36 @@
 {
   "name": "munari",
   "version": "1.3.0",
-  "description": "Munari: a community gallery of tiny UI components. Cloudflare Worker + D1, plus a standalone mobile-style app.",
+  "description": "Open gallery of small, copy-ready UI components. Cloudflare Workers + D1, with web, Android, Windows, macOS and Linux apps.",
+  "keywords": [
+    "ui-components",
+    "components",
+    "html",
+    "css",
+    "gallery",
+    "cloudflare-workers",
+    "d1",
+    "pwa",
+    "capacitor",
+    "electron",
+    "cc0",
+    "open-source"
+  ],
+  "homepage": "https://github.com/skestudios/Munari#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/skestudios/Munari.git"
+  },
+  "bugs": {
+    "url": "https://github.com/skestudios/Munari/issues"
+  },
+  "author": "skestudios",
+  "license": "MIT",
   "private": true,
   "type": "module",
-  "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test",
     "export": "node scripts/export.mjs data",
@@ -19,5 +44,7 @@
     "db:init:local": "wrangler d1 execute kit-db --local --file=schema.sql",
     "deploy": "wrangler deploy"
   },
-  "devDependencies": { "wrangler": "^4.0.0" }
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
 }

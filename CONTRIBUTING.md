@@ -35,4 +35,4 @@ Use the issue templates. Report security vulnerabilities privately; see [SECURIT
 
 ## Conduct
 
-Be respectful and constructive in issues, reviews and discussions.
+Participation is governed by the [Code of Conduct](CODE_OF_CONDUCT.md).
