@@ -1,0 +1,20 @@
+name = "munari-site"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Generates the previews and icons before every deploy (they are not committed).
+[build]
+command = "node scripts/build-preview.mjs && node scripts/make-icons.mjs"
+
+# Static files: /assets/*, /app/*
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kit-db"
+# Replace with your own id (`wrangler d1 create kit-db`) when deploying to another account.
+database_id = "c47ecc07-88a1-47ba-a4cc-7c843b04fde4"
+
+# Once your domain is on Cloudflare, uncomment and edit:
+# routes = [{ pattern = "yourdomain.com", custom_domain = true }]

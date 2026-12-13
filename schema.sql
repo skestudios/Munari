@@ -1,0 +1,34 @@
+-- Munari D1 schema (fresh install). Safe to run more than once.
+-- Existing databases: run migrations/001_moderation.sql instead.
+CREATE TABLE IF NOT EXISTS users (
+  username   TEXT PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '',
+  role       TEXT NOT NULL DEFAULT '',
+  bio        TEXT NOT NULL DEFAULT '',
+  token_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS components (
+  id          TEXT PRIMARY KEY,
+  username    TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  cat         TEXT NOT NULL,
+  v           INTEGER NOT NULL,
+  html        TEXT NOT NULL,
+  css         TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
+  reason      TEXT NOT NULL DEFAULT '',
+  reviewed_at INTEGER NOT NULL DEFAULT 0,
+  descr       TEXT NOT NULL DEFAULT '',
+  tags        TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  win INTEGER NOT NULL,
+  n   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_components_created ON components (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_components_user_created ON components (username, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_components_status ON components (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_components_review ON components (status, reviewed_at, id);

@@ -1,0 +1,154 @@
+// Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
+import { CATS, USER_RE, RESERVED, LIMITS, okCss, cleanHtml, cleanTags } from '../public/assets/shared.js';
+import { homePage, profilePage, addPage, adminPage, notFoundPage } from './pages.js';
+
+export const RATE = { postPerHour: 20, newUserPerDay: 5 };
+
+const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
+const str = (x, n) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
+
+const json = (d, status = 200, extra = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
+const html = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+
+const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function secure(res) {
+  const h = res.headers;
+  h.set('x-content-type-options', 'nosniff');
+  h.set('referrer-policy', 'no-referrer');
+  h.set('x-frame-options', 'DENY');
+  h.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  if ((h.get('content-type') || '').startsWith('text/html')) h.set('content-security-policy', PAGE_CSP);
+  return res;
+}
+
+const bearer = req => /^Bearer ([a-f0-9]{32})$/.exec(req.headers.get('authorization') || '')?.[1] || '';
+const authed = async (req, user) => { const t = bearer(req); return !!(t && user && same(user.token_hash, await sha(t))); };
+
+async function listApi(req, u, store) {
+  const user = (u.searchParams.get('user') || '').toLowerCase();
+  if (user && !USER_RE.test(user)) return json([], 200, { 'access-control-allow-origin': '*' });
+  const before = Number(u.searchParams.get('before')) || undefined;
+  const limit = Math.min(Math.max(parseInt(u.searchParams.get('limit'), 10) || LIMITS.api, 1), LIMITS.api);
+  // The owner (valid bearer token) also sees their pending and rejected items. Never cached publicly.
+  if (user && bearer(req) && (await authed(req, await store.getUser(user)))) {
+    return json(await store.list({ user, before, limit, status: 'all' }), 200, { 'access-control-allow-origin': '*' });
+  }
+  const rows = await store.list({ user: user || undefined, before, limit });
+  return json(rows, 200, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=15' });
+}
+
+async function createApi(req, u, store, now) {
+  const origin = req.headers.get('origin');
+  if (origin && origin !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+  if (!(req.headers.get('content-type') || '').includes('application/json')) return json({ error: 'Send JSON' }, 415);
+
+  const ip = await sha(req.headers.get('cf-connecting-ip') || 'unknown');
+  if (await store.hit('post:' + ip.slice(0, 16), Math.floor(now / 3600000)) > RATE.postPerHour) return json({ error: 'Too many posts, try again later' }, 429, { 'retry-after': '3600' });
+
+  if (Number(req.headers.get('content-length')) > LIMITS.body) return json({ error: 'Request too large' }, 413);
+  const raw = await req.text();
+  if (raw.length > LIMITS.body) return json({ error: 'Request too large' }, 413);
+  let b; try { b = JSON.parse(raw); } catch { return json({ error: 'Invalid request' }, 400); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'Invalid request' }, 400);
+
+  const un = str(b.username, 64).toLowerCase();
+  if (!USER_RE.test(un)) return json({ error: 'Username: 3–24 letters, numbers, - or _' }, 400);
+  if (RESERVED.has(un)) return json({ error: 'That username is reserved' }, 400);
+  const name = str(b.name, LIMITS.name);
+  if (name.length < 3) return json({ error: 'Give it a name (3+ letters)' }, 400);
+  const css = str(b.css, LIMITS.css);
+  if (!okCss(css)) return json({ error: 'That CSS uses something that is not allowed' }, 400);
+  const clean = cleanHtml(str(b.html, LIMITS.html));
+  if (!clean) return json({ error: 'Add some HTML first' }, 400);
+  if (b.license !== true) return json({ error: 'Please agree to share it under the CC0 licence' }, 400);
+  const v = Number.isFinite(+b.v) ? Math.max(0, Math.min(100, Math.round(+b.v))) : 40;
+  const comp = { id: 'c' + hex(6), username: un, name, cat: CATS.includes(b.cat) ? b.cat : 'Other', v, html: clean, css, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
+  const prof = { name: str(b.display, LIMITS.display), role: str(b.role, LIMITS.role), bio: str(b.bio, LIMITS.bio) };
+
+  const existing = await store.getUser(un);
+  if (existing) {
+    if (!(await authed(req, existing))) return json({ error: 'That username is taken. Use the browser where you first posted, paste your token, or pick another.' }, 403);
+    if (await store.hasDuplicate(un, clean, css)) return json({ error: 'You already submitted this exact component' }, 409);
+    const r = await store.addComponent(comp, prof, LIMITS.perUser, LIMITS.pending);
+    if (r === 'pending') return json({ error: `You have ${LIMITS.pending} components awaiting review. Wait for some to be reviewed.` }, 429);
+    if (r !== 'ok') return json({ error: `Component limit reached (${LIMITS.perUser})` }, 429);
+    return json({ ok: true, id: comp.id, status: 'pending', username: un, url: `/profile/user/${un}` }, 201);
+  }
+  if (await store.hit('new:' + ip.slice(0, 16), Math.floor(now / 86400000)) > RATE.newUserPerDay) return json({ error: 'Too many new usernames from this network today' }, 429, { 'retry-after': '86400' });
+  const token = hex(16);
+  try { await store.createUser({ username: un, ...prof, token_hash: await sha(token), created_at: now }, comp); }
+  catch (e) { if (e.code === 'EXISTS') return json({ error: 'That username was just taken' }, 409); throw e; }
+  return json({ ok: true, id: comp.id, status: 'pending', username: un, token, url: `/profile/user/${un}` }, 201);
+}
+
+async function deleteApi(req, id, store) {
+  const comp = /^c[a-f0-9]{12}$/.test(id) ? await store.getComponent(id) : null;
+  if (!comp) return json({ error: 'Not found' }, 404);
+  if (!(await authed(req, await store.getUser(comp.username)))) return json({ error: 'Not allowed' }, 403);
+  await store.removeComponent(id);
+  return json({ ok: true });
+}
+
+// ---- Admin ----
+// ADMIN_KEY is a Worker secret. For stronger protection also put /admin* behind Cloudflare Access.
+const isAdmin = (req, key) => { const t = (/^Bearer (.{16,200})$/.exec(req.headers.get('authorization') || '') || [])[1]; return !!(key && t && same(t, key)); };
+
+async function adminApi(req, u, p, store, now, env) {
+  if (!isAdmin(req, env.ADMIN_KEY)) return json({ error: 'Not allowed' }, 403);
+  const m = req.method;
+  if (p === '/api/admin/queue') {
+    if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });
+    // Default tab is the pending queue (oldest first); approved and rejected list newest first.
+    const want = u.searchParams.get('status'), status = ['approved', 'rejected'].includes(want) ? want : 'pending';
+    const items = status === 'pending' ? await store.queue(LIMITS.queue) : await store.list({ status, limit: LIMITS.queue });
+    return json({ status, counts: await store.counts(), items });
+  }
+  if (p === '/api/admin/export') {
+    if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });
+    const afterAt = Math.max(0, Number(u.searchParams.get('after_at')) || 0), afterId = /^c[a-f0-9]{12}$/.test(u.searchParams.get('after_id') || '') ? u.searchParams.get('after_id') : '';
+    return json(await store.exportApproved({ afterAt, afterId, limit: LIMITS.export }));
+  }
+  if (p === '/api/admin/review') {
+    if (m !== 'POST') return json({ error: 'Method not allowed' }, 405, { allow: 'POST' });
+    if (req.headers.get('origin') && req.headers.get('origin') !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    let b; try { b = JSON.parse(await req.text()); } catch { b = null; }
+    if (!b || typeof b !== 'object' || !/^c[a-f0-9]{12}$/.test(b.id || '')) return json({ error: 'Invalid request' }, 400);
+    if (b.action === 'delete') return (await store.getComponent(b.id)) ? (await store.removeComponent(b.id), json({ ok: true })) : json({ error: 'Not found' }, 404);
+    const status = { approve: 'approved', reject: 'rejected' }[b.action];
+    if (!status) return json({ error: 'Invalid action' }, 400);
+    return (await store.setStatus(b.id, status, status === 'rejected' ? str(b.reason, LIMITS.reason) : '', now)) ? json({ ok: true, status }) : json({ error: 'Not found' }, 404);
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+async function route(req, store, now, env) {
+  const u = new URL(req.url), p = u.pathname.replace(/\/+$/, '') || '/', m = req.method;
+  const allow = (...ms) => (ms.includes(m) ? null : json({ error: 'Method not allowed' }, 405, { allow: ms.join(', ') }));
+  let x;
+  if (p === '/healthz') return json({ ok: true });
+  if (p === '/') return allow('GET') || html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1 })));
+  if (p === '/admin') return allow('GET') || html(adminPage());
+  if (p.startsWith('/api/admin/')) return adminApi(req, u, p, store, now, env);
+  if (p === '/add-component') return allow('GET') || html(addPage());
+  if ((x = p.match(/^\/profile\/user\/([A-Za-z0-9_-]{3,24})$/))) {
+    if ((x = allow('GET'))) return x;
+    const un = p.split('/').pop().toLowerCase(), user = await store.getUser(un);
+    if (!user) return html(notFoundPage(`No one goes by @${un} yet.`), 404);
+    return html(profilePage(user, await store.list({ user: un, limit: LIMITS.api })));
+  }
+  if (p === '/api/components') {
+    if (m === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-max-age': '86400' } });
+    if (m === 'GET') return listApi(req, u, store);
+    if (m === 'POST') return createApi(req, u, store, now);
+    return allow('GET', 'POST', 'OPTIONS');
+  }
+  if ((x = p.match(/^\/api\/components\/([^/]+)$/))) return allow('DELETE') || deleteApi(req, x[1], store);
+  return p.startsWith('/api/') ? json({ error: 'Not found' }, 404) : html(notFoundPage('Page not found.'), 404);
+}
+
+export async function handle(req, store, now = Date.now(), env = {}) {
+  try { return secure(await route(req, store, now, env)); }
+  catch (e) { console.error(e); return secure(json({ error: 'Server error' }, 500)); }
+}

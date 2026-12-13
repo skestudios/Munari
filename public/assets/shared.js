@@ -1,0 +1,109 @@
+// Shared by the Worker, the browser (public/assets/*.js) and the tests.
+// Plain ES module, no dependencies, no DOM access.
+
+export const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];
+export const USER_RE = /^[a-z0-9_-]{3,24}$/;
+export const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
+export const LIMITS = { html: 6000, css: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 30000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
+
+// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.
+export function cleanTags(x) {
+  const list = Array.isArray(x) ? x : String(x ?? '').split(',');
+  const out = [];
+  for (const t of list) {
+    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);
+    if (w && !out.includes(w)) out.push(w);
+    if (out.length >= LIMITS.tags) break;
+  }
+  return out.join(',');
+}
+
+export const word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');
+export const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// ---------- CSS ----------
+// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.
+export function okCss(css) {
+  const c = String(css ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/[\\<]/.test(c)) return false;
+  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\b)/i.test(c)) return false;
+  if (/expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|image-set\s*\(|element\s*\(|cross-fade\s*\(|\bsrc\s*\(/i.test(c)) return false;
+  if (/url\s*\(\s*['"]?(?!data:image\/|#)/i.test(c)) return false;
+  return true;
+}
+
+// ---------- HTML ----------
+const HTML_TAGS = new Set('a abbr article aside b blockquote br button caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));
+const SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask title desc'.split(' '));
+const VOID = new Set(['br', 'hr', 'img', 'input']);
+const ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));
+const SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id'.split(' '));
+const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\b[\s\S]*?<\/\1\s*>/gi;
+const TAG_RE = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
+const ATTR_RE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+const text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');
+
+function cleanAttrs(raw) {
+  let out = '';
+  for (const m of raw.matchAll(ATTR_RE)) {
+    const k = m[1].toLowerCase();
+    const v = m[2] ?? m[3] ?? m[4] ?? '';
+    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);
+    if (k.startsWith('on')) ok = false;
+    else if (k === 'href') ok = /^#[\w-]*$/.test(v);
+    else if (k === 'src') ok = /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(v);
+    else if (k === 'style') ok = !v.includes('&') && okCss(v);
+    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);
+    if (!ok) continue;
+    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}="${v.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`;
+  }
+  return out;
+}
+
+// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.
+export function cleanHtml(input) {
+  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');
+  let out = '', last = 0, m;
+  TAG_RE.lastIndex = 0;
+  while ((m = TAG_RE.exec(s))) {
+    out += text(s.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (m[0].startsWith('<!--')) continue;
+    const closing = m[1] === '/', name = m[2].toLowerCase();
+    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;
+    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }
+    out += `<${name}${cleanAttrs(m[3])}${/\/\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;
+  }
+  return (out + text(s.slice(last))).trim();
+}
+
+// The document shown inside <iframe sandbox>. The CSP is the real protection.
+export function doc(h, c) {
+  const css = okCss(c) ? String(c || '') : '';
+  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">' +
+    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '');
+}
+
+// ---------- Gauge ----------
+// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it
+// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).
+// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.
+const GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];
+export function gaugeAngle(v) {
+  const d = Math.max(0, Math.min(100, +v || 0)) * 5;
+  let j = 1;
+  while (j < 6 && d > GL[j]) j++;
+  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);
+}
+export function gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {
+  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';
+  let ticks = '';
+  for (let n = 0; n <= 50; n++) {
+    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;
+    ticks += `<line x1="${(118 + 85 * s).toFixed(2)}" y1="${(118 + 85 * o).toFixed(2)}" x2="${(118 + r2 * s).toFixed(2)}" y2="${(118 + r2 * o).toFixed(2)}" stroke="${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}" stroke-width="${major ? 2 : 1.2}" stroke-linecap="round"/>`;
+  }
+  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x="${x}" y="${y}">${t}</text>`).join('');
+  const safeId = String(id).replace(/[^\w-]/g, '');
+  return `<div class="gauge-housing" style="--c:${c}"><div class="gauge-bezel"><div class="gauge-face"><svg class="gauge-svg" viewBox="0 0 236 236" aria-hidden="true"><defs><filter id="gf-${safeId}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="118" cy="118" r="102" fill="none" stroke="#dde2e9" stroke-width="1"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="#e1e5eb" stroke-width="6" stroke-linecap="round"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" filter="url(#gf-${safeId})" stroke-dasharray="428" stroke-dashoffset="${(428 * (1 - f)).toFixed(1)}"/><g>${ticks}</g><g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="9" fill="#8a919c" text-anchor="middle">${nums}</g></svg><div class="needle-assembly" style="transform:rotate(${a.toFixed(1)}deg)"><div class="needle-blade"></div></div><div class="needle-cap"></div><div class="gauge-readout"><div class="readout-mode">${esc(label)}</div><div><span class="readout-value">${v}</span><span class="readout-unit">${esc(unit)}</span></div></div><div class="gauge-glass"></div></div></div></div>`;
+}

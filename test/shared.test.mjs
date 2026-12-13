@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { okCss, cleanHtml, doc, esc, gauge, gaugeAngle } from '../public/assets/shared.js';
+
+test('okCss accepts normal CSS', () => {
+  for (const c of ['.a{color:red;padding:4px 8px}', '.a>b{margin:0}', '@media (max-width:300px){.a{color:blue}}', '@keyframes x{from{opacity:0}to{opacity:1}}',
+    '.a{background:url(data:image/png;base64,AAAA)}', '.a{fill:url(#g)}', '/* note */.a{color:red}', '']) assert.equal(okCss(c), true, c);
+});
+
+test('okCss rejects dangerous CSS', () => {
+  for (const c of ['@import "x.css";', '@font-face{src:url(http://x)}', '.a{background:url(http://x/y.png)}', ".a{background:url('//x')}", '.a{background:u\\72l(http://x)}',
+    '.a{width:expression(alert(1))}', '.a{behavior:url(x.htc)}', '.a{-moz-binding:url(x)}', '</style><script>alert(1)</script>', '.a{background:image-set("x" 1x)}',
+    '.a{background:url(javascript:alert(1))}', '@charset "x";', '.a{background:url( data:text/html,x)}']) assert.equal(okCss(c), false, c);
+});
+
+test('cleanHtml keeps safe markup', () => {
+  assert.equal(cleanHtml('<button class="btn" disabled>Hi</button>'), '<button class="btn" disabled>Hi</button>');
+  assert.equal(cleanHtml('<svg viewBox="0 0 8 8"><path d="M0 0L8 8" fill="url(#g)"/></svg>'), '<svg viewbox="0 0 8 8"><path d="M0 0L8 8" fill="url(#g)" /></svg>');
+  assert.equal(cleanHtml('<img src="data:image/png;base64,AAAA" alt="x">'), '<img src="data:image/png;base64,AAAA" alt="x">');
+});
+
+test('cleanHtml neutralises XSS payloads', () => {
+  const bad = [
+    '<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '<svg onload=alert(1)>', '<a href="javascript:alert(1)">x</a>', '<a href="&#106;avascript:alert(1)">x</a>',
+    '<iframe src="https://evil"></iframe>', '<div style="background:url(http://evil)">x</div>', '<div style="background:u&#114;l(http://evil)">x</div>', '<form action="https://evil"><button>x</button></form>',
+    '<img src="https://evil/x.png">', '<object data="x"></object>', '<svg><use href="https://evil/x.svg#a"/></svg>', '<math><mi>x</mi></math>', '<link rel=stylesheet href=//evil>',
+    '<meta http-equiv=refresh content="0;url=//evil">', '<base href="//evil">', '<img src=x onerror=alert(1)', '<<script>alert(1)//<</script>', '<IMG SRC=x OnError=alert(1)>',
+    '<div onclick = "alert(1)">x</div>', '<svg><foreignObject><div onmouseover=alert(1)>x</div></foreignObject></svg>', '<input autofocus onfocus=alert(1)>',
+  ];
+  for (const b of bad) {
+    const out = cleanHtml(b);
+    assert.doesNotMatch(out, /<(script|iframe|object|form|link|meta|base|use|math)|<[^>]*\son\w+\s*=|<[^>]*javascript:|evil/i, `${b} -> ${out}`);
+  }
+});
+
+test('cleanHtml escapes stray angle brackets', () => {
+  assert.equal(cleanHtml('1 < 2 and <b>ok</b>'), '1 &lt; 2 and <b>ok</b>');
+});
+
+test('doc() never embeds unsafe CSS and always carries a CSP', () => {
+  assert.match(doc('<p>x</p>', '.a{color:red}'), /Content-Security-Policy/);
+  assert.doesNotMatch(doc('<p>x</p>', '@import "x";'), /@import/);
+});
+
+test('esc escapes quotes and brackets', () => assert.equal(esc('<a href="x">&'), '&lt;a href=&quot;x&quot;&gt;&amp;'));
+
+test('gauge clamps values, escapes labels and sweeps the needle', () => {
+  assert.equal(gaugeAngle(0), -128);
+  assert.equal(gaugeAngle(100), 128);
+  assert.ok(gaugeAngle(50) > gaugeAngle(20));
+  assert.match(gauge(250, 'x'), /readout-value">100</);
+  assert.match(gauge(-5, 'x'), /readout-value">0</);
+  assert.match(gauge('abc', 'x'), /readout-value">0</);
+  const g = gauge(40, 'a"><script>', '<b>LABEL</b>');
+  assert.ok(!g.includes('<script>') && !g.includes('<b>LABEL'));
+  assert.match(g, /id="gf-ascript"/);
+});
