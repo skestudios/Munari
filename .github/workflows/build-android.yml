@@ -20,7 +20,7 @@ jobs:
       - name: Copy the app into the web folder
         run: mkdir -p www && cp ../../app/munari.html www/index.html
       - run: npx cap add android
-      - name: App icon (non-fatal: the default icon is used if this fails)
+      - name: "App icon (non-fatal: the default icon is used if this fails)"
         continue-on-error: true
         run: npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
       - run: npx cap sync android
