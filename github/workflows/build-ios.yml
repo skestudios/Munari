@@ -1,0 +1,29 @@
+name: Build iOS (unsigned simulator build)
+# EXPERIMENTAL. Proves the iOS project builds. The result runs only in the iOS Simulator.
+# Installing on a real iPhone or the App Store needs an Apple Developer account and signing keys
+# (see wrappers/README.md). Until then, use "Add to Home Screen" from Safari on <your site>/app/.
+on: workflow_dispatch
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: wrappers/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install
+      - run: node ../../scripts/make-icons.mjs
+      - run: mkdir -p www && cp ../../app/munari.html www/index.html
+      - run: npx cap add ios
+      - run: npx cap sync ios
+      - name: Build for the simulator, unsigned
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Zip the .app
+        run: cd build/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/Munari-simulator.zip" App.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: munari-ios-simulator
+          path: Munari-simulator.zip

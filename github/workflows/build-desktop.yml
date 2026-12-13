@@ -1,0 +1,35 @@
+name: Build desktop apps
+# Run it from the Actions tab (Run workflow). Windows, Mac and Linux installers appear under "Artifacts".
+# They are unsigned: Windows SmartScreen and macOS Gatekeeper warn on first launch (see wrappers/README.md).
+on: workflow_dispatch
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: mac }
+          - { os: ubuntu-latest, name: linux }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash, working-directory: wrappers/desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install
+      - name: Generate app icons
+        run: node ../../scripts/make-icons.mjs
+      - name: Copy the app into the Electron folder
+        run: mkdir -p app && cp ../../app/munari.html app/index.html
+      - run: npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: munari-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            wrappers/desktop/dist/*.exe
+            wrappers/desktop/dist/*.dmg
+            wrappers/desktop/dist/*.AppImage
+            wrappers/desktop/dist/*.deb

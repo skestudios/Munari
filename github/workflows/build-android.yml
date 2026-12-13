@@ -1,0 +1,33 @@
+name: Build Android APK
+# Run it from the Actions tab (Run workflow). The APK appears under "Artifacts" when it finishes.
+# It is a debug-signed APK: installable on any phone after allowing "install unknown apps".
+# For the Play Store you need your own release keystore; see wrappers/README.md.
+on: workflow_dispatch
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: wrappers/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install
+      - name: Generate app icons
+        run: node ../../scripts/make-icons.mjs
+      - name: Copy the app into the web folder
+        run: mkdir -p www && cp ../../app/munari.html www/index.html
+      - run: npx cap add android
+      - name: App icon (non-fatal: the default icon is used if this fails)
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
+      - run: npx cap sync android
+      - name: Build
+        working-directory: wrappers/mobile/android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: munari-android-apk
+          path: wrappers/mobile/android/app/build/outputs/apk/debug/app-debug.apk

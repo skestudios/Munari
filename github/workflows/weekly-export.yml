@@ -1,0 +1,34 @@
+name: Weekly export
+# Publishes components you approved in /admin into data/ (shards, indexes, manifest).
+# Set repo secrets SITE and ADMIN_KEY. Set repo variable PAUSE=1 to stop publishing.
+on:
+  schedule: [{ cron: '0 21 * * 0' }]   # Sunday 21:00 UTC
+  workflow_dispatch:
+    inputs:
+      force: { description: 'Allow an unusually large batch', type: boolean, default: false }
+permissions:
+  contents: write
+concurrency: weekly-export
+jobs:
+  export:
+    if: vars.PAUSE != '1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm test
+      - name: Build data
+        env:
+          SITE: ${{ secrets.SITE }}
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+        run: node scripts/export.mjs data
+      - name: Commit and tag
+        run: |
+          if [ -z "$(git status --porcelain data)" ]; then echo "Nothing new"; exit 0; fi
+          git config user.name "munari-bot"; git config user.email "bot@users.noreply.github.com"
+          git add data
+          git commit -m "data: weekly release $(date -u +%F)"
+          git tag "data-$(date -u +%Y%m%d)"
+          git push --follow-tags
