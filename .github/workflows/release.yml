@@ -1,0 +1,70 @@
+name: Release apps
+# Publish a release on GitHub (Releases -> Draft a new release -> Publish) and this builds the
+# Android, Windows, macOS and Linux apps and attaches them to that release with fixed file names.
+# The README download buttons point at those names, so they always fetch the newest release.
+# You can also run it by hand from the Actions tab and type an existing release tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Existing release tag to attach the files to (e.g. v1.3.0)", required: true }
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: wrappers/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install
+      - name: Generate app icons
+        run: node ../../scripts/make-icons.mjs
+      - name: Copy the app into the web folder
+        run: mkdir -p www && cp ../../app/munari.html www/index.html
+      - run: npx cap add android
+      - name: "App icon (non-fatal: the default icon is used if this fails)"
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
+      - run: npx cap sync android
+      - name: Build
+        working-directory: wrappers/mobile/android
+        run: ./gradlew assembleDebug
+      - name: Attach to the release
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Munari-Android.apk
+          gh release upload "$TAG" Munari-Android.apk --clobber --repo "$GITHUB_REPOSITORY"
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash, working-directory: wrappers/desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install
+      - name: Generate app icons
+        run: node ../../scripts/make-icons.mjs
+      - name: Copy the app into the Electron folder
+        run: mkdir -p app && cp ../../app/munari.html app/index.html
+      - run: npx electron-builder --publish never
+      - name: Attach to the release
+        run: |
+          ls dist
+          for f in dist/Munari-*.exe dist/Munari-*.dmg dist/Munari-*.AppImage dist/Munari-*.deb; do
+            if [ -f "$f" ]; then gh release upload "$TAG" "$f" --clobber --repo "$GITHUB_REPOSITORY"; fi
+          done
