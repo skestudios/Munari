@@ -88,13 +88,15 @@ export function memStore(state = { users: {}, comps: [], rates: {}, sessions: {}
       Object.assign(c, { status, reason, reviewed_at: now });
       return done(true);
     },
-    async hasDuplicate(username, html, css) {
-      return state.comps.some(c => c.username === username && c.html === html && c.css === css && c.status !== 'rejected');
+    async hasDuplicate(username, html, css, js = '', files = '') {
+      return state.comps.some(c => c.username === username && c.html === html && c.css === css && (c.js || '') === js && (c.files || '') === files && c.status !== 'rejected');
     },
     async exportApproved({ afterAt = 0, afterId = '', limit }) {
       return state.comps.map(norm).filter(c => c.status === 'approved' && (c.reviewed_at > afterAt || (c.reviewed_at === afterAt && c.id > afterId)))
         .sort((a, b) => a.reviewed_at - b.reviewed_at || (a.id < b.id ? -1 : 1)).slice(0, limit);
     },
+    async lockedUntil(key, now) { const r = state.rates[key]; if (r && r.win > now) return r.win; delete state.rates[key]; return 0; },
+    async lock(key, until) { state.rates[key] = { win: until, n: 1 }; return done(); },
     async hit(key, win) {
       const r = state.rates[key];
       state.rates[key] = r && r.win === win ? { win, n: r.n + 1 } : { win, n: 1 };

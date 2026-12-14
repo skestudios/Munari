@@ -1,9 +1,9 @@
 // Cloudflare D1 implementation of the store interface (see memstore.js for the in-memory twin).
 // Keep both files in sync: same methods, same return shapes.
 
-const COLS = 'id,username,name,cat,v,html,css,created_at,status,reason,reviewed_at,descr,tags';
-const INSERT = `INSERT INTO components (${COLS}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?`;
-const vals = c => [c.id, c.username, c.name, c.cat, c.v, c.html, c.css, c.created_at, c.status, c.reason || '', c.reviewed_at || 0, c.descr || '', c.tags || ''];
+const COLS = 'id,username,name,cat,v,html,css,js,lang,files,created_at,status,reason,reviewed_at,descr,tags';
+const INSERT = `INSERT INTO components (${COLS}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?`;
+const vals = c => [c.id, c.username, c.name, c.cat, c.v, c.html, c.css, c.js || '', c.lang || 'web', c.files || '', c.created_at, c.status, c.reason || '', c.reviewed_at || 0, c.descr || '', c.tags || ''];
 
 export const d1Store = DB => ({
   // status: 'approved' (public default), 'pending', 'rejected', or 'all'.
@@ -127,13 +127,24 @@ export const d1Store = DB => ({
     const r = await DB.prepare('UPDATE components SET status=?,reason=?,reviewed_at=? WHERE id=?').bind(status, reason, now, id).run();
     return r.meta.changes > 0;
   },
-  async hasDuplicate(username, html, css) {
-    return !!(await DB.prepare("SELECT 1 AS x FROM components WHERE username=? AND html=? AND css=? AND status!='rejected' LIMIT 1").bind(username, html, css).first());
+  async hasDuplicate(username, html, css, js = '', files = '') {
+    return !!(await DB.prepare("SELECT 1 AS x FROM components WHERE username=? AND html=? AND css=? AND js=? AND files=? AND status!='rejected' LIMIT 1").bind(username, html, css, js, files).first());
   },
   // Approved items reviewed after the cursor, in a stable order, for the weekly export.
   async exportApproved({ afterAt = 0, afterId = '', limit }) {
     const q = `SELECT ${COLS} FROM components WHERE status='approved' AND (reviewed_at>?1 OR (reviewed_at=?1 AND id>?2)) ORDER BY reviewed_at ASC, id ASC LIMIT ?3`;
     return (await DB.prepare(q).bind(afterAt, afterId, limit).all()).results;
+  },
+  // Admin lockouts reuse rate_limits: win holds the unlock time (ms since epoch).
+  async lockedUntil(key, now) {
+    const r = await DB.prepare('SELECT win FROM rate_limits WHERE key = ?1').bind(key).first();
+    if (r && r.win > now) return r.win;
+    if (r) await DB.prepare('DELETE FROM rate_limits WHERE key = ?1').bind(key).run();
+    return 0;
+  },
+  async lock(key, until, now) {
+    await DB.prepare('INSERT INTO rate_limits (key,win,n) VALUES (?1,?2,1) ON CONFLICT(key) DO UPDATE SET win=excluded.win, n=1').bind(key, until).run();
+    await DB.prepare("DELETE FROM rate_limits WHERE key LIKE 'adminlock:%' AND win < ?1").bind(now).run();
   },
   // Fixed-window counter per key. Old windows are pruned opportunistically.
   async hit(key, win) {

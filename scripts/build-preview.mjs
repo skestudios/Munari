@@ -59,7 +59,7 @@ async function seed(){
   }
 }
 function render(html){
-  html=html.replace(/<script type="module" src="\\/assets\\/(add|profile|admin|browse)\\.js"><\\/script>/g,(_,n)=>'<script>'+CLIENT[n].replace(/<\\/script/gi,'<\\\\/script')+'<\\/script>');
+  html=html.replace(/<script type="module" src="\\/assets\\/(add|profile|admin|browse)\\.js"><\\/script>/g,(_,n)=>'<script>'+CLIENT[n].replace(/<\\/script/gi,'<\\\\/script').replace(new RegExp('<!'+'--','g'),'<\\\\!--')+'<\\/script>');
   html=html.replace('<main>','<main><div class="demo">Demo · sample data only</div>');
   html=html.replace('<head>','<head><script>window.fetch=(u,o)=>parent.__pf(u,o);window.__go=u=>parent.__nav(u)<\\/script>');
   frame.srcdoc=html;

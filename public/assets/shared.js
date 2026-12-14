@@ -4,7 +4,7 @@
 export const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];
 export const USER_RE = /^[a-z0-9_-]{3,24}$/;
 export const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
-export const LIMITS = { html: 6000, css: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 30000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
+export const LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
 
 // Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.
 export const cleanQuery = x => String(x ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
@@ -35,6 +35,78 @@ export function okCss(css) {
   if (/expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|image-set\s*\(|element\s*\(|cross-fade\s*\(|\bsrc\s*\(/i.test(c)) return false;
   if (/url\s*\(\s*['"]?(?!data:image\/|#)/i.test(c)) return false;
   return true;
+}
+
+// ---------- Languages and source files ----------
+// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:
+// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.
+export const LANGS = [
+  { id: 'web', label: 'HTML / CSS / JS', exts: [] },
+  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },
+  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },
+  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },
+  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },
+  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },
+  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },
+  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },
+  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },
+  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },
+  { id: 'xml', label: 'Android XML', exts: ['xml'] },
+  { id: 'python', label: 'Python', exts: ['py'] },
+  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },
+  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },
+];
+export const LANG_IDS = LANGS.map(l => l.id);
+export const langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;
+export const FILES = { max: 6, code: 8000, total: 24000 };
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.
+export function cleanFiles(lang, files) {
+  if (!LANG_IDS.includes(lang)) return null;
+  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);
+  if (list === null) return null;
+  if (lang === 'web') return list.length ? null : [];
+  const exts = LANGS.find(l => l.id === lang).exts;
+  if (list.length < 1 || list.length > FILES.max) return null;
+  const seen = new Set(); const out = []; let total = 0;
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;
+    const name = f.name.trim(), code = f.code.replace(/\r\n?/g, '\n');
+    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;
+    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+    if (!exts.includes(ext)) return null;
+    if (seen.has(name.toLowerCase())) return null;
+    seen.add(name.toLowerCase());
+    if (!code.trim() || code.length > FILES.code || code.includes('\0')) return null;
+    total += code.length;
+    out.push({ name, code });
+  }
+  return total > FILES.total ? null : out;
+}
+export function parseFiles(s) {
+  if (Array.isArray(s)) return s;
+  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+// ---------- JavaScript ----------
+// Scripts only ever run inside <iframe sandbox="allow-scripts"> (no same-origin) under a CSP with no network,
+// so this list is a quality gate and a first filter for the reviewer, not the security boundary.
+const JS_BAD = [
+  /\b(fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|importScripts|sendBeacon|eval|Function|require|localStorage|sessionStorage|indexedDB|caches|cookie|postMessage|srcdoc|insertAdjacentHTML|outerHTML|innerHTML|createContextualFragment|DOMParser|Proxy|Reflect|constructor|__proto__|__defineGetter__|__defineSetter__)\b/,
+  /\bimport\s*[(\s{*'"]|\bexport\s/,
+  /\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b/,
+  /\b(location|history|navigator)\s*[.=\[]/,
+  /\b(window|self|globalThis|this|top|parent|document)\s*\[/,
+  /\bopen\s*\(/,
+  /\bset(Timeout|Interval)\s*\(\s*['"`]/,
+  /\\(u|x)[0-9a-fA-F{]/,
+  /<\/?script|<!\-\-|-\->|<\/|\bjavascript:|\bdata:text/i,
+];
+export function okJs(js) {
+  const j = String(js ?? '');
+  if (j.length > LIMITS.js) return false;
+  const c = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  return !JS_BAD.some(r => r.test(c));
 }
 
 // ---------- HTML ----------
@@ -84,11 +156,15 @@ export function cleanHtml(input) {
 }
 
 // The document shown inside <iframe sandbox>. The CSP is the real protection.
-export function doc(h, c) {
+// Pass `j` only for an iframe that has sandbox="allow-scripts" (see sandboxFor). Without it no script is added or allowed.
+export function doc(h, c, j) {
   const css = okCss(c) ? String(c || '') : '';
-  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">' +
-    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '');
+  const js = j && okJs(j) ? String(j) : '';
+  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; ' + (js ? 'script-src \'unsafe-inline\'; ' : '') + 'img-src data:; base-uri \'none\'; form-action \'none\'">' +
+    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '</script>' : '');
 }
+// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.
+export const sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');
 
 // ---------- Gauge ----------
 // The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it

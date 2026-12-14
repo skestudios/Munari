@@ -5,21 +5,38 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- Languages. A component can now be React, Vue, Svelte, Angular, Tailwind, Web Component, Swift/SwiftUI, Kotlin/Compose, Flutter/Dart, Android XML, Python, Unity/C# or Other, with up to 6 source files (the right file type for the language, 8,000 characters each, 24,000 in total). The source is stored and shown as text and is never run; the HTML/CSS (and optional JS) stays as the safe live preview.
+- The Add form has a language picker and a file editor. The Explorer shows the language on each card, finds components by language in search, and has language chips when more than one language is present. The admin page shows the source as plain text.
+- The zip download of a non-web component holds `source/` (your files), `preview/` (the plain HTML/CSS/JS) and a `README.txt`.
+- `migrations/004_languages.sql` and `npm run db:migrate:lang` (adds `components.lang` and `components.files`).
+- `test/languages.test.mjs`.
+- On the Add page, choosing a language now shows "Your <language> code" first, then a clearly labelled "Live preview" section for the HTML, CSS and JavaScript.
+- JavaScript on components (for animation). It runs only in a locked sandbox: `<iframe sandbox="allow-scripts">` without same-origin, under a CSP with no network, so a script cannot read the page, storage, cookies or accounts, or send anything out. A deny-list (`okJs`) also refuses network, storage, navigation, `eval` and obfuscation before a script is stored, and the weekly export re-checks it.
+- The admin page marks components that contain JavaScript, shows the script, and only runs it when the reviewer taps "Run script in the sandbox".
+- The Add form (website and app) has a JavaScript box. The zip download adds `script.js` and links it from `index.html`.
+- `migrations/003_javascript.sql` and `npm run db:migrate:js` (adds `components.js`, default empty).
+- `test/js.test.mjs`: the deny-list, the CSP, the API, the export and parity between the app's and the server's rules.
 - Sign in with GitHub (`/auth/github`). New publishers must sign in, so usernames are verified GitHub names and cannot be squatted. Sessions use an `HttpOnly`, `Secure`, `SameSite=Lax` `__Host-` cookie; only its hash is stored. GitHub's own token is revoked right after use and never stored.
 - Account sync for likes, saves and profile (`/api/sync`) with an optimistic revision lock, shown under Settings > GitHub account on the website. Also `/api/me`, sign out (this device or everywhere), account deletion, and linking an old token account (`/api/me/claim`).
 - `migrations/002_github_auth.sql` and `npm run db:migrate:auth`; `schema.sql` includes the new tables.
 - Tests for each sign-in rule in `test/auth.test.mjs`.
-
+- Download button under every component (it replaces View code). It saves a `.zip` with `index.html` and `style.css`, built in the app with no library. Browsers and the desktop app save the file; the Android and iOS apps write it to the cache and open the share sheet (Save to Files, Drive and so on), using the new `@capacitor/filesystem` and `@capacitor/share` plugins. If a device cannot download, the old code sheet with Copy code opens instead.
+- `test/download.test.mjs` reads the zip back and checks every file and checksum, including every built-in component.
+- Release workflow (`.github/workflows/release.yml`): publishing a GitHub release builds the Android, Windows, macOS (Apple Silicon and Intel) and Linux apps and attaches them under fixed names. The README download buttons use `releases/latest/download/...`, so they always fetch the newest version.
+- Admin lockout: one wrong key locks that network out of the admin API for 10 minutes, even if the right key follows. Requests with no key are not counted. Reuses the `rate_limits` table, so no migration.
+- README shows two screenshots (Browse and Explorer) and a step-by-step download table for people new to GitHub.
 - Profile screen shows a "Sign in with GitHub" card with a short trust note to every signed-out user, in the installed app too (it opens the website to sign in), not only under Settings.
 
 ### Fixed
+- The browser previews (`preview/web.html`) cut their own scripts short, so the language picker and other page scripts did nothing there. `test/preview.test.mjs` now guards this.
+- The weekly export now explains failures (wrong key, wrong SITE, locked out) and accepts a SITE without `https://` or with a trailing slash.
+- The Frosted sign-in and Hard-shadow buttons snippets were missing their HTML; they now include it.
 - The web preview (`preview/web.html`) showed a blank page because the build left out `src/util.js` and `src/auth.js`.
 
 ### Changed
 - Anonymous signup is off by default. Set the Worker variable `ALLOW_ANONYMOUS=1` to restore it. Existing token accounts keep working until linked.
 - The service worker no longer caches `/api/` or `/auth/`.
 - The app keeps likes and saves for community components that have not loaded yet, instead of dropping them on reload.
-
 - Add popup: tapping Add shows where you will be redirected (`/user/<handle>/add-component`) and requires a rights-and-CC0 confirmation before continuing. The website route prefills the username.
 - README: logo and screenshots.
 - The website's home page is now the app itself, opened on the Explorer tab, so the site and the app look and behave the same. It is generated at build time as `public/index.html`. The app also loads approved community components from the site's API, next to the weekly `data/` shards.
@@ -29,8 +46,6 @@ All notable changes to this project are documented here. The format follows [Kee
 - `docs/ARCHITECTURE.md`: architecture, conventions and release checklist.
 - Roadmap section in the README.
 - `scripts/make-icons.mjs` and `npm run build`: icons and previews are generated at deploy and CI time instead of being committed.
-
-### Changed
 - The app's `SITE` now points to `https://munari.skestudio.in`.
 - The website add form asks people to confirm they have all the rights to upload.
 - README rewritten for users and contributors: download, self-hosting, API, roadmap and licence sections.
@@ -52,6 +67,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Documentation reorganised; changelog moved to the repository root.
 
 ### Fixed
+- The weekly export now explains failures (wrong key, wrong SITE, locked out) and accepts a SITE without `https://` or with a trailing slash.
 - Preview bundler no longer breaks the page when inlined code contains `<!--`.
 
 ## [1.2.0] - 2026-12-12
@@ -76,6 +92,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - Shared sanitiser code moved to `public/assets/shared.js`.
 
 ### Fixed
+- The weekly export now explains failures (wrong key, wrong SITE, locked out) and accepts a SITE without `https://` or with a trailing slash.
 - `wrangler.toml` entry point and database schema.
 - Database error handling no longer reports every failure as "username taken".
 

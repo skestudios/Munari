@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CATS, LIMITS, USER_RE, okCss, cleanHtml, cleanTags } from '../../public/assets/shared.js';
+import { CATS, LIMITS, USER_RE, okCss, okJs, cleanFiles, parseFiles, cleanHtml, cleanTags } from '../../public/assets/shared.js';
 
 export const SHARD_SIZE = 500;
 export const MAX_BATCH = 5000; // a bigger weekly batch than this halts the run (override with force)
@@ -22,11 +22,15 @@ export function toRecord(r) {
   if (!r || !/^c[a-f0-9]{12}$/.test(r.id) || !USER_RE.test(r.username) || !CATS.includes(r.cat)) return null;
   if (typeof r.name !== 'string' || r.name.length < 3 || r.name.length > LIMITS.name) return null;
   if (!okCss(r.css || '')) return null;
+  if (!okJs(r.js || '')) return null;
+  const lang = r.lang || 'web';
+  const files = cleanFiles(lang, parseFiles(r.files));
+  if (files === null) return null;
   const html = cleanHtml(r.html);
   if (!html || html !== r.html) return null; // stored HTML must already be clean
   const v = Math.max(0, Math.min(100, Math.round(+r.v)));
   if (!Number.isFinite(v)) return null;
-  return { id: r.id, name: r.name, cat: r.cat, v, by: r.username, desc: String(r.descr || '').slice(0, LIMITS.descr), tags: cleanTags(r.tags), html, css: r.css || '', at: r.created_at, license: 'CC0-1.0' };
+  return { id: r.id, name: r.name, cat: r.cat, v, by: r.username, desc: String(r.descr || '').slice(0, LIMITS.descr), tags: cleanTags(r.tags), html, css: r.css || '', ...(r.js ? { js: r.js } : {}), ...(lang !== 'web' ? { lang, files } : {}), at: r.created_at, license: 'CC0-1.0' };
 }
 
 const emptyManifest = () => ({ format: 1, min_app: 1, version: 0, generated: '', total: 0, cursor: { at: 0, id: '' }, shards: [] });

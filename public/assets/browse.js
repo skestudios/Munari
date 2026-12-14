@@ -25,17 +25,21 @@ async function copyText(text, node, done) {
 const box = $('q');
 if (box) {
   const cards = [...document.querySelectorAll('.xc')];
-  box.addEventListener('input', () => {
+  let lang = '';
+  const apply = () => {
     const t = box.value.trim().toLowerCase();
     let n = 0;
     for (const c of cards) {
-      const hit = !t || c.dataset.t.includes(t);
+      const hit = (!t || c.dataset.t.includes(t)) && (!lang || c.dataset.lang === lang);
       c.hidden = !hit;
       if (hit) n++;
     }
     const none = $('nomatch');
     if (none) none.hidden = n > 0;
-  });
+  };
+  box.addEventListener('input', apply);
+  const chips = [...document.querySelectorAll('#langs [data-lang]')];
+  for (const b of chips) b.addEventListener('click', () => { lang = b.dataset.lang; for (const x of chips) x.classList.toggle('on', x === b); apply(); });
   box.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
     const p = new URLSearchParams();
@@ -62,6 +66,7 @@ if (sheet) {
     $('sn').textContent = card.querySelector('.xn').textContent;
     $('sl').textContent = card.querySelector('.xl').textContent + ' · @' + card.dataset.user;
     $('sg').innerHTML = gauge(v, 'sheet', 'INTENSITY');
+    $('sf').setAttribute('sandbox', card.querySelector('iframe').getAttribute('sandbox') || '');
     $('sf').srcdoc = card.querySelector('iframe').srcdoc;
     $('su').href = '/profile/user/' + encodeURIComponent(card.dataset.user);
     pre.hidden = true;

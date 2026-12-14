@@ -44,7 +44,7 @@ test('validation', async () => {
   assert.equal((await post('not json')).status, 400);
   assert.equal((await post('[]')).status, 400);
   assert.equal((await post(comp({ name: 123, html: {} }))).status, 400);
-  assert.equal((await post('x'.repeat(40000))).status, 413);
+  assert.equal((await post('x'.repeat(120000))).status, 413);
 });
 
 test('stored HTML is sanitised', async () => {
@@ -128,8 +128,8 @@ test('server errors are generic', async () => {
 
 // ---------- approval queue ----------
 const KEY = 'k'.repeat(32);
-const adm = (s, path, { method = 'GET', body, key = KEY, now } = {}) =>
-  handle(new Request(ORIGIN + path, { method, body: body && JSON.stringify(body), headers: { 'cf-connecting-ip': '9.9.9.9', ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}) } }), s, now, { ADMIN_KEY: KEY });
+const adm = (s, path, { method = 'GET', body, key = KEY, now, ip = '9.9.9.9' } = {}) =>
+  handle(new Request(ORIGIN + path, { method, body: body && JSON.stringify(body), headers: { 'cf-connecting-ip': ip, ...(body ? { 'content-type': 'application/json' } : {}), ...(key ? { authorization: 'Bearer ' + key } : {}) } }), s, now, { ADMIN_KEY: KEY });
 const submit = (s, o = {}, extra = {}) => call(s, '/api/components', { method: 'POST', body: comp(o), ...extra });
 
 test('new submissions are pending and hidden from the public', async () => {
@@ -159,11 +159,24 @@ test('admin endpoints need the key', async () => {
   const s = memStore();
   for (const [p, m] of [['/api/admin/queue', 'GET'], ['/api/admin/export', 'GET'], ['/api/admin/review', 'POST']]) {
     assert.equal((await adm(s, p, { method: m, key: '' })).status, 403);
-    assert.equal((await adm(s, p, { method: m, key: 'wrong'.repeat(5) })).status, 403);
+    assert.equal((await adm(s, p, { method: m, key: 'wrong'.repeat(5), ip: '8.8.8.' + m + p })).status, 403);
   }
   const noKeyConfigured = await handle(new Request(ORIGIN + '/api/admin/queue', { headers: { authorization: 'Bearer ' + KEY } }), s);
   assert.equal(noKeyConfigured.status, 403);
   assert.equal((await call(s, '/admin')).status, 200);
+});
+
+test('one wrong admin key locks that network for 10 minutes', async () => {
+  const s = memStore(), T = 1_000_000, MIN = 60000;
+  assert.equal((await adm(s, '/api/admin/queue', { key: '', now: T })).status, 403);            // no key: not counted
+  assert.equal((await adm(s, '/api/admin/queue', { now: T })).status, 200);                    // still fine
+  assert.equal((await adm(s, '/api/admin/queue', { key: 'x'.repeat(20), now: T })).status, 403); // one wrong try
+  const locked = await adm(s, '/api/admin/queue', { now: T + MIN });                           // even the right key is refused
+  assert.equal(locked.status, 429);
+  assert.equal(locked.headers.get('retry-after'), '540');
+  assert.equal((await adm(s, '/api/admin/queue', { now: T + 9 * MIN + 59000 })).status, 429);
+  assert.equal((await adm(s, '/api/admin/queue', { ip: '7.7.7.7', now: T + MIN })).status, 200); // other networks unaffected
+  assert.equal((await adm(s, '/api/admin/queue', { now: T + 10 * MIN })).status, 200);          // free again after 10 minutes
 });
 
 test('approve, reject and delete', async () => {

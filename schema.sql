@@ -1,5 +1,5 @@
 -- Munari D1 schema (fresh install). Safe to run more than once.
--- Existing databases: run migrations/001_moderation.sql instead.
+-- Existing databases: run the migrations in migrations/ in order (001 to 004) instead.
 CREATE TABLE IF NOT EXISTS users (
   username   TEXT PRIMARY KEY,
   name       TEXT NOT NULL DEFAULT '',
@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS components (
   v           INTEGER NOT NULL,
   html        TEXT NOT NULL,
   css         TEXT NOT NULL DEFAULT '',
+  js          TEXT NOT NULL DEFAULT '',
+  lang        TEXT NOT NULL DEFAULT 'web',
+  files       TEXT NOT NULL DEFAULT '',
   created_at  INTEGER NOT NULL,
   status      TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
   reason      TEXT NOT NULL DEFAULT '',

@@ -3,14 +3,19 @@
 import { readManifest, applyBatch, verify } from './lib/export.mjs';
 
 const dir = process.argv[2] || 'data';
-const { SITE, ADMIN_KEY, FORCE } = process.env;
-if (!SITE || !ADMIN_KEY) { console.error('Set SITE and ADMIN_KEY'); process.exit(1); }
+const { ADMIN_KEY, FORCE } = process.env;
+let SITE = (process.env.SITE || '').trim().replace(/\/+$/, '');
+if (SITE && !/^https?:\/\//i.test(SITE)) SITE = 'https://' + SITE;   // tolerate "munari.example.com"
+if (!SITE || !ADMIN_KEY) { console.error('Missing repo secret: add SITE (e.g. https://munari.skestudio.in) and ADMIN_KEY under Settings > Secrets and variables > Actions.'); process.exit(1); }
+const why = { 403: 'ADMIN_KEY does not match the ADMIN_KEY secret in Cloudflare', 404: 'SITE is wrong or the domain is not attached to the Worker', 429: 'this network is locked out for 10 minutes after one wrong key; re-run later', 500: 'the Worker crashed; check its logs in Cloudflare', 503: 'the Worker has no ADMIN_KEY or database set' };
 
 const m = readManifest(dir);
 let cursor = { ...m.cursor }, rows = [];
 for (;;) {
-  const r = await fetch(`${SITE}/api/admin/export?after_at=${cursor.at}&after_id=${cursor.id}`, { headers: { authorization: 'Bearer ' + ADMIN_KEY } });
-  if (!r.ok) { console.error('Export request failed:', r.status); process.exit(1); }
+  let r;
+  try { r = await fetch(`${SITE}/api/admin/export?after_at=${cursor.at}&after_id=${cursor.id}`, { headers: { authorization: 'Bearer ' + ADMIN_KEY.trim() } }); }
+  catch (e) { console.error(`Could not reach ${SITE}: ${e.cause?.code || e.message}. Check the SITE secret and that the domain is attached.`); process.exit(1); }
+  if (!r.ok) { console.error(`Export request failed: ${r.status}${why[r.status] ? ' - ' + why[r.status] : ''}`); process.exit(1); }
   const page = await r.json();
   rows.push(...page);
   if (page.length < 500) break;

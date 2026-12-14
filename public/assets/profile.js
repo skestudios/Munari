@@ -1,5 +1,5 @@
 // For the owner (this browser holds the token): show Delete on cards, and list items still awaiting review.
-import { doc } from './shared.js';
+import { doc, sandboxFor } from './shared.js';
 
 const user = document.getElementById('pf')?.dataset.user || '';
 let token = '';
@@ -31,7 +31,7 @@ if (token) {
       card.className = 'card';
       card.dataset.id = c.id;
       const pv = document.createElement('div'); pv.className = 'pv';
-      const f = document.createElement('iframe'); f.setAttribute('sandbox', ''); f.title = c.name; f.srcdoc = doc(c.html, c.css);
+      const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(c)); f.title = c.name; f.srcdoc = doc(c.html, c.css, c.js);
       pv.append(f);
       const tag = document.createElement('span');
       tag.className = 'pend' + (c.status === 'rejected' ? ' rej' : '');

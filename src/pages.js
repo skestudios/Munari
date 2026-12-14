@@ -1,5 +1,5 @@
 // HTML templates. Pure functions: data in, string out.
-import { CATS, LIMITS, word, esc, doc, gauge, ringColor } from '../public/assets/shared.js';
+import { CATS, LIMITS, LANGS, FILES, langLabel, parseFiles, word, esc, doc, sandboxFor, gauge, ringColor } from '../public/assets/shared.js';
 
 const LOGO = '<svg viewBox="240 200 775 808" width="26" height="27" aria-hidden="true"><rect x="240" y="200" width="775" height="808" rx="200" fill="#000"/><g fill="#fff"><rect x="240" y="457" width="775" height="23"/><rect x="568" y="357" width="121" height="334" rx="6"/><rect x="614" y="690" width="26" height="88"/><rect x="415" y="777" width="424" height="69" rx="6"/></g></svg>';
 const FAV = 'data:image/svg+xml,%3Csvg viewBox=%22240 200 775 808%22 width=%2264%22 height=%2264%22%3E%3Crect x=%22240%22 y=%22200%22 width=%22775%22 height=%22808%22 rx=%22200%22 fill=%22%23000%22/%3E%3Cg fill=%22%23fff%22%3E%3Crect x=%22240%22 y=%22457%22 width=%22775%22 height=%2223%22/%3E%3Crect x=%22568%22 y=%22357%22 width=%22121%22 height=%22334%22 rx=%226%22/%3E%3Crect x=%22614%22 y=%22690%22 width=%2226%22 height=%2288%22/%3E%3Crect x=%22415%22 y=%22777%22 width=%22424%22 height=%2269%22 rx=%226%22/%3E%3C/g%3E%3C/svg%3E';
@@ -14,7 +14,7 @@ nav{display:flex;align-items:center;gap:18px;font-size:16px}
 .btn:active{transform:translateY(2px);box-shadow:0 1px 0 #1b52b8}.btn:disabled{opacity:.6}
 .btn.ok{background:linear-gradient(180deg,#3fbf68,#27a24f 55%,#1d8a40);box-shadow:0 3px 0 #17622f,0 6px 10px rgba(30,140,70,.3),inset 0 1px 1px rgba(255,255,255,.4)}
 .btn.no{background:linear-gradient(180deg,#e2503f,#c0392b 55%,#a82f23);box-shadow:0 3px 0 #7d2118,0 6px 10px rgba(192,57,43,.3),inset 0 1px 1px rgba(255,255,255,.35)}
-h1{font-size:32px;letter-spacing:-1px;margin:8px 0}.hd{margin:2px 0;color:var(--muted);font:13px var(--mono)}
+h1{font-size:32px;letter-spacing:-1px;margin:8px 0}.hd{margin:2px 0;color:var(--muted);font:13px var(--mono)}.sh{font:700 17px Arimo,Arial,sans-serif;margin:20px 0 4px}#addfile{margin:4px 0 8px}.sf{display:grid;gap:8px;margin:0 0 16px;padding:12px;border-radius:18px;background:rgba(0,0,0,.03)}.sf textarea{min-height:140px}.js pre{max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px var(--mono);background:rgba(0,0,0,.05);padding:8px;border-radius:10px;margin:6px 0}
 .demo{margin:0 0 20px;padding:14px 18px;border-radius:22px;background:#fff1c6;color:#6b4e00}
 .panel{padding:34px 22px 26px;margin:0 0 22px;border-radius:40px;background:#fff;border:1px solid #fff;box-shadow:0 18px 40px rgba(0,0,0,.07),0 2px 6px rgba(0,0,0,.04);text-align:center}
 .panel h1{font-size:36px;letter-spacing:-1.4px;margin:0 0 18px}.panel p{margin:6px 0}
@@ -106,9 +106,9 @@ export const shell = (title, body, scripts = []) =>
   scripts.map(s => `<script type="module" src="/assets/${s}.js"></script>`).join('') + '</body></html>';
 
 // Plain-text source shown under each card; the browser script copies it. It is escaped, never executed.
-const code = c => `<details class="code"><summary>View code</summary><button class="cp" type="button">Copy</button><pre>${esc((c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html)}</pre></details>`;
+const code = c => `<details class="code"><summary>View code</summary><button class="cp" type="button">Copy</button><pre>${esc((c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html + (c.js ? `\n<script>\n${c.js}\n</script>` : ''))}</pre></details>`;
 
-const card = c => `<article class="card" data-id="${esc(c.id)}"><div class="pv"><iframe sandbox loading="lazy" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css))}"></iframe></div>
+const card = c => `<article class="card" data-id="${esc(c.id)}"><div class="pv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
 <div class="cm"><div><b>${esc(c.name)}</b><small>${esc(c.cat)} · ${word(c.v)}</small></div><span class="ring">${Number(c.v) || 0}</span></div>${code(c)}
 <a class="by" href="/profile/user/${esc(c.username)}">@${esc(c.username)}</a></article>`;
 
@@ -130,10 +130,17 @@ const browseUrl = ({ cat, q, before } = {}) => {
   return esc('/' + (s ? '?' + s : ''));
 };
 
+// What View code / Copy code shows: the source files first (other languages), then the HTML/CSS/JS preview.
+const sourceText = c => {
+  const preview = (c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html + (c.js ? `\n<script>\n${c.js}\n</script>` : '');
+  const files = c.lang && c.lang !== 'web' ? parseFiles(c.files) : [];
+  return files.length ? files.map(f => `/* ===== ${f.name} ===== */\n${f.code}`).join('\n\n') + '\n\n/* ===== preview (HTML/CSS/JS) ===== */\n' + preview : preview;
+};
+
 // Explorer card: compact, like the app's grid. Tapping it opens the sheet (browse.js reads the data-* values and the hidden source).
-const xcard = c => `<div class="xc" role="button" tabindex="0" data-user="${esc(c.username)}" data-v="${Number(c.v) || 0}" data-t="${esc(`${c.name} ${c.cat} ${c.tags || ''} ${c.descr || ''}`.toLowerCase())}"><div class="xpv"><iframe sandbox loading="lazy" tabindex="-1" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css))}"></iframe></div>
-<div class="xm"><span><span class="xn">${esc(c.name)}</span><span class="xl">${esc(c.cat)} · ${word(c.v)}</span></span><span class="xr" style="--v:${Number(c.v) || 0};--c:${ringColor(c.v)}"><b>${Number(c.v) || 0}</b></span></div>
-<pre class="src" hidden>${esc((c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html)}</pre></div>`;
+const xcard = c => `<div class="xc" role="button" tabindex="0" data-user="${esc(c.username)}" data-v="${Number(c.v) || 0}" data-lang="${esc(c.lang || 'web')}" data-t="${esc(`${c.name} ${c.cat} ${langLabel(c.lang)} ${c.tags || ''} ${c.descr || ''}`.toLowerCase())}"><div class="xpv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" tabindex="-1" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
+<div class="xm"><span><span class="xn">${esc(c.name)}</span><span class="xl">${esc(c.cat)} · ${word(c.v)}${c.lang && c.lang !== 'web' ? ' · ' + esc(langLabel(c.lang)) : ''}</span></span><span class="xr" style="--v:${Number(c.v) || 0};--c:${ringColor(c.v)}"><b>${Number(c.v) || 0}</b></span></div>
+<pre class="src" hidden>${esc(sourceText(c))}</pre></div>`;
 
 // The sheet is empty markup that browse.js fills in; the buttons are static so the page works without a round trip.
 const SHEET = `<div class="back" id="back"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Component" aria-hidden="true"><div class="xsh"><div><b id="sn"></b><small id="sl"></small></div><button class="xcl" id="sx" type="button">Close</button></div>
@@ -149,9 +156,11 @@ export function homePage(rows, { cat, q } = {}) {
   const head = '<h2 class="xh">Explorer</h2>' +
     `<div class="srch">${SEARCH}<input id="q" type="search" maxlength="40" placeholder="Search components" aria-label="Search components" autocomplete="off" value="${esc(q || '')}" data-cat="${esc(cat || '')}"></div>` +
     `<div class="cats">${[['All', undefined], ...CATS.map(c => [c, c])].map(([label, v]) => `<a class="cat${v === cat ? ' on' : ''}" href="${browseUrl({ cat: v, q })}">${esc(label)}</a>`).join('')}</div>`;
+  const used = [...new Set(shown.map(c => c.lang || 'web'))];
+  const langs = used.length > 1 ? `<div class="cats" id="langs">${[['', 'All languages'], ...LANGS.filter(l => used.includes(l.id)).map(l => [l.id, l.label])].map(([id, label], i) => `<button type="button" class="cat${i ? '' : ' on'}" data-lang="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : '';
   const empty = filtered ? '<div class="empty">No components match.<br>Try another word or category.<br><a class="by" href="/">Clear filters</a></div>' : '<div class="empty">No components yet.<br><a class="by" href="/add-component">Be the first to add one</a></div>';
   return shell('Explorer', head + (shown.length
-    ? `<div class="xgrid" id="grid">${shown.map(xcard).join('')}</div><div class="empty" id="nomatch" hidden>No components match.<br>Try another word or category.</div>${more}`
+    ? langs + `<div class="xgrid" id="grid">${shown.map(xcard).join('')}</div><div class="empty" id="nomatch" hidden>No components match.<br>Try another word or category.</div>${more}`
     : empty) + SHEET, ['browse']);
 }
 
@@ -178,8 +187,12 @@ export const addPage = (username = '') => shell('Add a component', panel('<h1>Ad
 <label><span>Component name</span><input id="name" maxlength="${LIMITS.name}" placeholder="e.g. Pill toggle"></label></div>
 <div class="row"><label><span>Category</span><select id="cat">${CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
 <label><span>Intensity · <b id="vo">40</b></span><input id="v" type="range" min="0" max="100" value="40"></label></div>
+<label><span>Language</span><select id="lang">${LANGS.map(l => `<option value="${l.id}">${esc(l.label)}</option>`).join('')}</select></label>
+<div id="srcbox" hidden><h3 class="sh" id="srch">Your code</h3><p class="note">Add your source files (up to ${FILES.max}). They are saved and shown as text and are never run.</p><div id="srcfiles"></div><button type="button" class="btn" id="addfile">Add file</button><h3 class="sh">Live preview (HTML, CSS and JavaScript)</h3><p class="note">Plain code below that shows how your component looks in the gallery. Keep it matching your source above.</p></div>
 <label><span>HTML</span><textarea id="html" maxlength="${LIMITS.html}" placeholder='<button class="btn">Hello</button>'></textarea></label>
 <label><span>CSS</span><textarea id="css" maxlength="${LIMITS.css}" placeholder=".btn{padding:12px 20px;border-radius:12px}"></textarea></label>
+<label><span>JavaScript (optional, for animation)</span><textarea id="js" maxlength="${LIMITS.js}" placeholder="document.querySelector('.btn').onclick = () => alert('hi')"></textarea></label>
+<p class="note">Scripts run in a locked sandbox: no network, no storage, no access to the page. A person reads every script before it goes public.</p>
 <div class="row"><label><span>Short description (optional)</span><input id="descr" maxlength="${LIMITS.descr}" placeholder="What is it for?"></label><label><span>Tags (optional, comma separated)</span><input id="tags" maxlength="100" placeholder="toggle, switch"></label></div>
 <label><span>Live preview</span></label><div class="live"><iframe id="pv" sandbox tabindex="-1" title="Live preview"></iframe></div>
 <details><summary class="hd">About you (optional)</summary><br><div class="row"><label><span>Display name</span><input id="display" maxlength="${LIMITS.display}"></label><label><span>Role</span><input id="role" maxlength="${LIMITS.role}"></label></div><label><span>Bio</span><input id="bio" maxlength="${LIMITS.bio}"></label>

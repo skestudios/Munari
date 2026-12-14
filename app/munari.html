@@ -315,7 +315,14 @@ input{width:50px;height:64px;
   border-bottom:4px solid #9aa9ff;
   text-align:center}`},
 {n:'Frosted sign-in',cat:'Forms',v:58,likes:203,html:`<div class="k3"><div class="g"><h4>Welcome back</h4><input placeholder="Email"><input placeholder="Password" type="password"><button>Sign in</button></div></div>`,
-code:`.glass{
+code:`<div class="glass">
+  <h4>Welcome back</h4>
+  <input placeholder="Email">
+  <input placeholder="Password" type="password">
+  <button>Sign in</button>
+</div>
+
+.glass{
   background:rgba(255,255,255,.45);
   backdrop-filter:blur(14px);
   border:1px solid rgba(255,255,255,.85);
@@ -336,7 +343,10 @@ code:`<button class="chip on">Design</button>
   border:1.5px solid #c58bff}
 .chip.on{background:#7a2fd0;color:#fff}`},
 {n:'Hard-shadow buttons',cat:'Buttons',v:90,likes:311,html:`<div class="k2"><button>Buy now</button><button class="p">Add to cart</button><button class="c">Save for later</button></div>`,
-code:`button{border:3px solid #000;
+code:`<button>Buy now</button>
+<button>Add to cart</button>
+
+button{border:3px solid #000;
   box-shadow:6px 6px 0 #000;
   font:700 15px 'Roboto Mono';
   text-transform:uppercase}
@@ -346,7 +356,7 @@ button:active{
 ];
 let N=C.length;const $=s=>document.querySelector(s),col=v=>`hsl(${130-v*1.2} 70% 45%)`,word=v=>v<30?'Calm':v<55?'Mild':v<75?'Bold':'Loud';
 const ring=v=>`<span class="ring" style="--v:${v};--c:${col(v)}"><b>${v}</b></span>`;
-const ico={like:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',code:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/></svg>',report:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg>',save:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v17l-6-4-6 4z"/></svg>'};
+const ico={dl:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg>',like:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',code:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/></svg>',report:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg>',save:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v17l-6-4-6 4z"/></svg>'};
 C.forEach((c,k)=>{c.id='b'+k});
 const LS='kit.v1';let S={};try{S=JSON.parse(localStorage.getItem(LS)||'{}')}catch(e){}
 S.user=S.user||[];S.liked=S.liked||[];S.saved=S.saved||[];S.me=Object.assign({name:'You',role:'',bio:'',loc:'',gh:'',web:'',joined:Date.now(),hint:true,calm:false},S.me);
@@ -360,9 +370,9 @@ function gauge(v,k){const a=ang(v),f=(a+129)/258,c='#b4d94a';let t='',nums='';
 for(let n=0;n<=50;n++){const d=(-129+n*5.16)*Math.PI/180,s=Math.sin(d),o=-Math.cos(d),m=n%10===0,r1=85,r2=m?78:82;t+=`<line x1="${(118+r1*s).toFixed(2)}" y1="${(118+r1*o).toFixed(2)}" x2="${(118+r2*s).toFixed(2)}" y2="${(118+r2*o).toFixed(2)}" stroke="${n/50<=f+1e-9?c:'#cdd3dc'}" stroke-width="${m?2:1.2}" stroke-linecap="round"/>`}
 nums=[['0',54,168],['10',41,114],['20',72,62],['40',118,45],['60',164,62],['80',194,114],['100',182,168]].map(([x,px,py])=>`<text x="${px}" y="${py}">${x}</text>`).join('');
 return `<div class="gauge-housing" style="--c:${c}"><div class="gauge-bezel"><div class="gauge-face"><svg class="gauge-svg" viewBox="0 0 236 236" aria-hidden="true"><defs><filter id="g${k}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="118" cy="118" r="102" fill="none" stroke="#dde2e9" stroke-width="1"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="#e1e5eb" stroke-width="6" stroke-linecap="round"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" filter="url(#g${k})" stroke-dasharray="428" stroke-dashoffset="${(428*(1-f)).toFixed(1)}"/><g>${t}</g><g font-family="Roboto Mono, monospace" font-size="9" fill="#8a919c" text-anchor="middle">${nums}</g></svg><div class="needle-assembly" style="transform:rotate(${a}deg)"><div class="needle-blade"></div></div><div class="needle-cap"></div><div class="gauge-readout"><div class="readout-mode">INTENSITY</div><div><span class="readout-value">${v}</span><span class="readout-unit">%</span></div></div><div class="gauge-glass"></div></div></div></div>`}
-function buildFeed(){track.innerHTML=C.map((c,k)=>`<div class="slide"><div class="stage"><div class="chip">${gauge(c.v,k)}</div><div class="inner k${['1','5','4','7','3','6','8','2'][k]==='1'?'':''}" style="background:none">${(c.custom||c.remote)?`<iframe class="uf" sandbox="" tabindex="-1" srcdoc="${esc(doc(c.html,c.css))}"></iframe>`:c.html}</div></div>
-<div class="meta"><span class="nm">${c.n}</span><span class="lv">${c.cat} · ${word(c.v)}</span></div>
-<div class="acts"><button class="act" data-act="like" data-k="${k}">${ico.like}<span>Like</span></button><button class="act" data-act="code" data-k="${k}">${ico.code}View code</button><button class="act" data-act="report" data-k="${k}">${ico.report}Report</button><button class="act" data-act="save" data-k="${k}">${ico.save}Save</button></div>
+function buildFeed(){track.innerHTML=C.map((c,k)=>`<div class="slide"><div class="stage"><div class="chip">${gauge(c.v,k)}</div><div class="inner k${['1','5','4','7','3','6','8','2'][k]==='1'?'':''}" style="background:none">${(c.custom||c.remote)?`<iframe class="uf" sandbox="${sbx(c)}" tabindex="-1" srcdoc="${esc(doc(c.html,c.css,c.js))}"></iframe>`:c.html}</div></div>
+<div class="meta"><span class="nm">${c.n}</span><span class="lv">${c.cat} · ${word(c.v)}${c.lang&&c.lang!=='web'?' · '+esc(langLabel(c.lang)):''}</span></div>
+<div class="acts"><button class="act" data-act="like" data-k="${k}">${ico.like}<span>Like</span></button><button class="act" data-act="dl" data-k="${k}">${ico.dl}Download</button><button class="act" data-act="report" data-k="${k}">${ico.report}Report</button><button class="act" data-act="save" data-k="${k}">${ico.save}Save</button></div>
 <div class="hint">Swipe up for next</div></div>`).join('');
 /* give each component box its own light background */
 document.querySelectorAll('.inner').forEach(e=>{const c=e.firstElementChild;e.style.background=getComputedStyle(c).backgroundColor;e.style.backgroundImage=getComputedStyle(c).backgroundImage;c.style.background='none';});mkGS();restore()}
@@ -390,6 +400,71 @@ track.addEventListener('click',e=>{
 track.addEventListener('input',e=>{const o=e.target;if(o.closest('.k7')&&o.value&&o.nextElementSibling)o.nextElementSibling.focus()});
 
 /* actions */
+/*zip:start*/
+// Minimal ZIP writer ("stored", no compression) so a download needs no library and works offline.
+const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=crcT[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function makeZip(files){
+ const enc=new TextEncoder(),u16=n=>[n&255,n>>8&255],u32=n=>[n&255,n>>8&255,n>>16&255,n>>>24&255],loc=[],cen=[];let off=0;
+ for(const f of files){
+  const nm=enc.encode(f.name),d=enc.encode(f.text),crc=crc32(d),sz=d.length;
+  const head=[0x50,0x4b,3,4,...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0)];
+  loc.push(Uint8Array.from(head),nm,d);
+  cen.push(Uint8Array.from([0x50,0x4b,1,2,...u16(20),...u16(20),...u16(0x0800),...u16(0),...u16(0),...u16(0x21),...u32(crc),...u32(sz),...u32(sz),...u16(nm.length),...u16(0),...u16(0),...u16(0),...u16(0),...u32(0),...u32(off)]),nm);
+  off+=head.length+nm.length+sz;
+ }
+ const cdSize=cen.reduce((n,a)=>n+a.length,0);
+ const end=Uint8Array.from([0x50,0x4b,5,6,...u16(0),...u16(0),...u16(files.length),...u16(files.length),...u32(cdSize),...u32(off),...u16(0)]);
+ const parts=[...loc,...cen,end],out=new Uint8Array(parts.reduce((n,a)=>n+a.length,0));let p=0;
+ for(const a of parts){out.set(a,p);p+=a.length}
+ return out;
+}
+// Built-in components keep html and css together in c.code (html first, a blank line, then css); community ones have them apart.
+function codeParts(c){
+ if(typeof c.css==='string')return{html:c.html,css:c.css,js:c.js||''};
+ if(!/^\s*</.test(c.code))return{html:c.html||'',css:c.code,js:''};
+ const m=/\n\s*\n/.exec(c.code),i=m?m.index:-1;
+ return i<0?{html:c.code,css:'',js:''}:{html:c.code.slice(0,i),css:c.code.slice(i+m[0].length),js:''};
+}
+const slug=n=>(String(n).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'component').slice(0,40);
+function componentFiles(c){
+ const{html,css,js}=codeParts(c),t=String(c.n).replace(/[<>&"]/g,'');
+ const src=c.lang&&c.lang!=='web'&&Array.isArray(c.files)?c.files:[];
+ const pre=src.length?'preview/':'';
+ const files=[
+  {name:pre+'index.html',text:'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>'+t+'</title>\n<link rel="stylesheet" href="style.css">\n</head>\n<body>\n'+html.trim()+'\n'+(js?'<script src="script.js"></'+'script>\n':'')+'</body>\n</html>\n'},
+  {name:pre+'style.css',text:'/* '+t+' - from Munari (CC0, free to use) */\n'+css.trim()+'\n'}
+ ];
+ if(js)files.push({name:pre+'script.js',text:'/* '+t+' - from Munari (CC0, free to use) */\n'+js.trim()+'\n'});
+ if(src.length){
+  src.forEach(f=>files.push({name:'source/'+f.name,text:f.code.replace(/\s+$/,'')+'\n'}));
+  files.push({name:'README.txt',text:t+'\n\nsource/   the code ('+(c.langName||c.lang)+')\npreview/  a plain HTML + CSS version that shows how it looks; open preview/index.html\n\nFrom Munari, CC0: free to use.\n'});
+ }
+ return files;
+}
+/*zip:end*/
+const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)};
+async function dl(c){
+ const name=slug(c.n)+'.zip',bytes=makeZip(componentFiles(Object.assign({langName:c.lang?langLabel(c.lang):''},c)));
+ try{
+  const cap=window.Capacitor,P=cap&&cap.Plugins;
+  if(cap&&cap.isNativePlatform&&cap.isNativePlatform()){
+   // Phone apps: a WebView cannot save a blob, so write the file and hand it to the share sheet (Save to Files, Drive, ...).
+   if(P&&P.Filesystem&&P.Share){
+    const w=await P.Filesystem.writeFile({path:name,data:b64(bytes),directory:'CACHE'});
+    try{await P.Share.share({title:name,files:[w.uri],dialogTitle:'Save or send '+name})}catch(e){if(!/cancel|dismiss/i.test(String(e&&e.message)))throw e}
+    return;
+   }
+   return codeFallback(c);
+  }
+  const blob=new Blob([bytes],{type:'application/zip'});
+  const u=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(u),10000);toast('Downloading '+name);
+ }catch(e){codeFallback(c)}
+}
+function codeFallback(c){toast('Download not available here, showing the code');showCode(c)}
+function showCode(c){sheet(`<h3>${c.n}</h3><pre id="cd"></pre><button class="go" id="cp">Copy code</button>`);const full=(c.lang&&c.lang!=='web'&&c.files?c.files.map(f=>'/* ===== '+f.name+' ===== */\n'+f.code).join('\n\n')+'\n\n/* ===== preview ===== */\n':'')+c.code+(c.js?'\n\n/* script.js */\n'+c.js:'');$('#cd').textContent=full;$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(full);toast('Code copied')}catch(x){const r=document.createRange();r.selectNodeContents($('#cd'));getSelection().removeAllRanges();getSelection().addRange(r);toast('Press and hold to copy')}}}
 function sheet(h){$('#sheet').innerHTML=h;$('#sheet').classList.add('on');$('#back').classList.add('on')}
 function close(){$('#sheet').classList.remove('on');$('#back').classList.remove('on')}
 $('#back').onclick=close;
@@ -398,7 +473,8 @@ document.addEventListener('click',e=>{
  if(b){const k=+b.dataset.k,a=b.dataset.act,c=C[k];
   if(a==='like'){const on=!liked.has(k);on?liked.add(k):liked.delete(k);b.classList.toggle('on',on);b.querySelector('span').textContent=on?'Liked':'Like'}
   if(a==='save'){const on=!saved.has(k);on?saved.add(k):saved.delete(k);b.classList.toggle('on',on);toast(on?'Saved':'Removed from saved')}
-  if(a==='code'){sheet(`<h3>${c.n}</h3><pre id="cd"></pre><button class="go" id="cp">Copy code</button>`);$('#cd').textContent=c.code;$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(c.code);toast('Code copied')}catch(x){const r=document.createRange();r.selectNodeContents($('#cd'));getSelection().removeAllRanges();getSelection().addRange(r);toast('Press and hold to copy')}}}
+  if(a==='dl')dl(c);
+  if(a==='code')showCode(c);
   if(a==='report'){sheet(`<h3>Report ${c.n}</h3>${['Broken on mobile','Copied from another source','Hard to read or use','Something else'].map((t,j)=>`<div class="why${j?'':' on'}"><i></i>${t}</div>`).join('')}<button class="go" id="snd">Send report</button>`);
    document.querySelectorAll('.why').forEach(w=>w.onclick=()=>{document.querySelectorAll('.why').forEach(x=>x.classList.toggle('on',x===w))});$('#snd').onclick=()=>{close();toast('Report sent')}}}
  const t=e.target.closest('[data-tab]');if(t)setTab(t.dataset.tab);
@@ -424,9 +500,83 @@ function clean(h){const d=new DOMParser().parseFromString(h,'text/html');
   if(/^on/i.test(a.name)||/javascript:/.test(v)||(/^(src|href|action|poster|srcset|formaction|xlink:href)$/i.test(a.name)&&!/^(#|data:image\/)/.test(v)))n.removeAttribute(a.name)}));
  return d.body.innerHTML}
 const okCss=c=>!/@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding|<\/|url\s*\(\s*['"]?(?!data:image\/)/i.test(c);
-const doc=(h,c)=>`<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}${c||''}</style>${clean(h||'')}`;
+/*files:start*/
+// ---------- Languages and source files ----------
+// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:
+// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.
+const LANGS = [
+  { id: 'web', label: 'HTML / CSS / JS', exts: [] },
+  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },
+  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },
+  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },
+  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },
+  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },
+  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },
+  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },
+  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },
+  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },
+  { id: 'xml', label: 'Android XML', exts: ['xml'] },
+  { id: 'python', label: 'Python', exts: ['py'] },
+  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },
+  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },
+];
+const LANG_IDS = LANGS.map(l => l.id);
+const langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;
+const FILES = { max: 6, code: 8000, total: 24000 };
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.
+function cleanFiles(lang, files) {
+  if (!LANG_IDS.includes(lang)) return null;
+  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);
+  if (list === null) return null;
+  if (lang === 'web') return list.length ? null : [];
+  const exts = LANGS.find(l => l.id === lang).exts;
+  if (list.length < 1 || list.length > FILES.max) return null;
+  const seen = new Set(); const out = []; let total = 0;
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;
+    const name = f.name.trim(), code = f.code.replace(/\r\n?/g, '\n');
+    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;
+    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+    if (!exts.includes(ext)) return null;
+    if (seen.has(name.toLowerCase())) return null;
+    seen.add(name.toLowerCase());
+    if (!code.trim() || code.length > FILES.code || code.includes('\0')) return null;
+    total += code.length;
+    out.push({ name, code });
+  }
+  return total > FILES.total ? null : out;
+}
+function parseFiles(s) {
+  if (Array.isArray(s)) return s;
+  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+/*files:end*/
+const langOf=r=>{const l=LANG_IDS.includes(r.lang)?r.lang:'web',f=cleanFiles(l,parseFiles(r.files));return f===null?{lang:'web',files:[]}:{lang:l,files:f}};
+/*js:start*/
+const JS_MAX=6000;
+const JS_BAD = [
+  /\b(fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|importScripts|sendBeacon|eval|Function|require|localStorage|sessionStorage|indexedDB|caches|cookie|postMessage|srcdoc|insertAdjacentHTML|outerHTML|innerHTML|createContextualFragment|DOMParser|Proxy|Reflect|constructor|__proto__|__defineGetter__|__defineSetter__)\b/,
+  /\bimport\s*[(\s{*'"]|\bexport\s/,
+  /\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b/,
+  /\b(location|history|navigator)\s*[.=\[]/,
+  /\b(window|self|globalThis|this|top|parent|document)\s*\[/,
+  /\bopen\s*\(/,
+  /\bset(Timeout|Interval)\s*\(\s*['"`]/,
+  /\\(u|x)[0-9a-fA-F{]/,
+  /<\/?script|<!\-\-|-\->|<\/|\bjavascript:|\bdata:text/i,
+];
+function okJs(js) {
+  const j = String(js ?? '');
+  if (j.length > JS_MAX) return false;
+  const c = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  return !JS_BAD.some(r => r.test(c));
+}
+/*js:end*/
+const doc=(h,c,j)=>{j=j&&okJs(j)?j:'';return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';${j?" script-src 'unsafe-inline';":''} img-src data:"><style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}${c||''}</style>${clean(h||'')}${j?'<'+'script>'+j+'<'+'/script>':''}`};
+const sbx=c=>c&&c.js&&okJs(c.js)?'allow-scripts':'';
 function persist(){const keep=a=>(a||[]).filter(id=>C.findIndex(c=>c.id===id)<0);S.liked=[...liked].map(k=>C[k].id).concat(keep(S.liked));S.saved=[...saved].map(k=>C[k].id).concat(keep(S.saved));
- S.user=C.filter(c=>c.custom).map(({id,n,cat,v,html,css,code,likes})=>({id,n,cat,v,html,css,code,likes}));
+ S.user=C.filter(c=>c.custom).map(({id,n,cat,v,html,css,js,code,likes})=>({id,n,cat,v,html,css,js,code,likes}));
  try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
  qpush()}
 function restore(){document.querySelectorAll('[data-act=like]').forEach(b=>{const on=liked.has(+b.dataset.k);b.classList.toggle('on',on);b.querySelector('span').textContent=on?'Liked':'Like'});
@@ -456,10 +606,10 @@ function setTab(t){
 
 /* explorer */
 let eq='',ec='All';
-function pv(c){return (c.custom||c.remote)?`<div class="pv"><iframe sandbox="" tabindex="-1" srcdoc="${esc(doc(c.html,c.css))}"></iframe></div>`:`<div class="pv"><div class="pvi">${c.html}</div></div>`}
+function pv(c){return (c.custom||c.remote)?`<div class="pv"><iframe sandbox="${sbx(c)}" tabindex="-1" srcdoc="${esc(doc(c.html,c.css,c.js))}"></iframe></div>`:`<div class="pv"><div class="pvi">${c.html}</div></div>`}
 function fillGrid(){const g=$('#grid');if(!g)return;const q=eq.trim().toLowerCase();
- const idx=[...C.keys()].filter(k=>(ec==='All'||C[k].cat===ec)&&(!q||(C[k].n+' '+C[k].cat).toLowerCase().includes(q)));
- g.innerHTML=idx.length?idx.map(k=>`<div class="card" role="button" tabindex="0" data-go="${k}">${pv(C[k])}<div class="cm"><span><span class="cn">${esc(C[k].n)}</span><span class="cl">${esc(C[k].cat)} · ${word(C[k].v)}</span></span><span class="ring sm" style="--v:${C[k].v};--c:${col(C[k].v)}"><b>${C[k].v}</b></span></div></div>`).join(''):`<div class="empty" style="grid-column:1/-1">No components match.<br>Try another word or category.</div>`;
+ const idx=[...C.keys()].filter(k=>(ec==='All'||C[k].cat===ec)&&(!q||(C[k].n+' '+C[k].cat+' '+(C[k].lang&&C[k].lang!=='web'?langLabel(C[k].lang):'')).toLowerCase().includes(q)));
+ g.innerHTML=idx.length?idx.map(k=>`<div class="card" role="button" tabindex="0" data-go="${k}">${pv(C[k])}<div class="cm"><span><span class="cn">${esc(C[k].n)}</span><span class="cl">${esc(C[k].cat)} · ${word(C[k].v)}${C[k].lang&&C[k].lang!=='web'?' · '+esc(langLabel(C[k].lang)):''}</span></span><span class="ring sm" style="--v:${C[k].v};--c:${col(C[k].v)}"><b>${C[k].v}</b></span></div></div>`).join(''):`<div class="empty" style="grid-column:1/-1">No components match.<br>Try another word or category.</div>`;
  g.querySelectorAll('.pv').forEach(p=>{const r=p.querySelector('.pvi>*');if(r){const c=getComputedStyle(r);p.style.background=c.backgroundColor;p.style.backgroundImage=c.backgroundImage;r.style.background='none'}})}
 function renderExplore(){const cats=['All',...new Set(C.map(c=>c.cat))];
  list.innerHTML=`<div class="h2">Explorer</div><label class="srch">${svgI('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>')}<input id="q" placeholder="Search components" autocomplete="off" value="${esc(eq)}"></label><div class="cats">${cats.map(x=>`<button class="cat${x===ec?' on':''}" data-cat="${esc(x)}">${esc(x)}</button>`).join('')}</div><div class="grid" id="grid"></div>`;
@@ -467,8 +617,8 @@ function renderExplore(){const cats=['All',...new Set(C.map(c=>c.cat))];
 
 /* add */
 const ACATS=['Buttons','Controls','Forms','Input','Navigation','Feedback','Selection','Other'];
-let draft={n:'',cat:'Buttons',v:40,h:'',c:''},dt=0;
-function liveDoc(){const f=$('#live iframe');if(f)f.srcdoc=doc(draft.h,okCss(draft.c)?draft.c:'')}
+let draft={n:'',cat:'Buttons',v:40,h:'',c:'',j:''},dt=0;
+function liveDoc(){const f=$('#live iframe');if(f){const j=okJs(draft.j)?draft.j:'';f.setAttribute('sandbox',j?'allow-scripts':'');f.srcdoc=doc(draft.h,okCss(draft.c)?draft.c:'',j)}}
 function renderAdd(){
  list.innerHTML=`<div class="h2">Add a component</div><div class="form">
  <label class="fld"><span>Name</span><input class="in" id="an" maxlength="40" placeholder="e.g. Pill toggle" value="${esc(draft.n)}"></label>
@@ -476,21 +626,23 @@ function renderAdd(){
  <div class="fld"><span>Intensity</span><div class="rg"><input type="range" id="av" min="0" max="100" value="${draft.v}"><output id="ao">${draft.v} · ${word(draft.v)}</output></div></div>
  <label class="fld"><span>HTML</span><textarea class="in ta" id="ah" maxlength="6000" placeholder='<button class="btn">Hello</button>'>${esc(draft.h)}</textarea></label>
  <label class="fld"><span>CSS</span><textarea class="in ta" id="acs" maxlength="6000" placeholder=".btn{padding:12px 20px;border-radius:12px}">${esc(draft.c)}</textarea></label>
+ <label class="fld"><span>JavaScript (optional, for animation)</span><textarea class="in ta" id="aj" maxlength="6000" placeholder="document.querySelector('.btn').onclick = () => {}">${esc(draft.j)}</textarea></label>
  <div class="fld"><span>Live preview</span><div class="live" id="live"><iframe sandbox="" tabindex="-1"></iframe></div></div>
- <p class="note">Runs in a sandbox. Scripts, links and outside images are removed, and it stays on this device.</p>
+ <p class="note">Runs in a locked sandbox with no network or storage. Links and outside images are removed, and it stays on this device.</p>
  <button class="go" id="addgo">Add to Munari</button></div>`;
  liveDoc();
  const up=()=>{clearTimeout(dt);dt=setTimeout(liveDoc,180)};
  $('#an').oninput=e=>draft.n=e.target.value;
- $('#ah').oninput=e=>{draft.h=e.target.value;up()};$('#acs').oninput=e=>{draft.c=e.target.value;up()};
+ $('#ah').oninput=e=>{draft.h=e.target.value;up()};$('#acs').oninput=e=>{draft.c=e.target.value;up()};$('#aj').oninput=e=>{draft.j=e.target.value;up()};
  $('#av').oninput=e=>{draft.v=+e.target.value;$('#ao').textContent=`${draft.v} · ${word(draft.v)}`};
  $('#addgo').onclick=addComp}
 function addComp(){const n=draft.n.trim(),h=clean(draft.h.trim()),c=draft.c.trim();
  if(n.length<3)return toast('Give it a name (3+ letters)');
  if(!h)return toast('Add some HTML first');
  if(!okCss(c))return toast('That CSS uses something that is not allowed');
- const k={id:'u'+Date.now().toString(36),n,cat:draft.cat,v:draft.v,likes:0,custom:true,html:h,css:c,code:(h+(c?'\n\n'+c:'')).trim()};
- C.push(k);N=C.length;persist();draft={n:'',cat:draft.cat,v:40,h:'',c:''};
+ const j=draft.j.trim();if(!okJs(j))return toast('That JavaScript uses something that is not allowed');
+ const k={id:'u'+Date.now().toString(36),n,cat:draft.cat,v:draft.v,likes:0,custom:true,html:h,css:c,js:j,code:(h+(c?'\n\n'+c:'')).trim()};
+ C.push(k);N=C.length;persist();draft={n:'',cat:draft.cat,v:40,h:'',c:'',j:''};
  buildFeed();i=N-1;toast('Added to Munari');setTab('browse')}
 
 /* profile */
@@ -514,7 +666,7 @@ async function loadRemote(){
    const t=await (await fetch(DATA+sh.file+'?v='+sh.sha256.slice(0,12))).text();
    for(const l of t.split('\n')){if(!l||added>=MAX_REMOTE)continue;let r;try{r=JSON.parse(l)}catch(e){continue}
     if(have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
-    C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}}
+    C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}}
   if(added){N=C.length;rehold();buildFeed();upd();toast(added+' new components')}
  }catch(e){/* offline or no data yet: keep what we have */}
 }
@@ -530,7 +682,7 @@ async function loadSite(){
   if(!Array.isArray(rows))return;
   const have=new Set(C.map(c=>c.id));let added=0;
   for(const r of rows){if(!r||have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
-   C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:Number(r.v)||0,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
+   C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:Number(r.v)||0,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
   if(added){N=C.length;rehold();buildFeed();upd();if(tab==='explore'){$('#count').textContent=`${N} items`;fillGrid()}}
  }catch(e){/* offline or site unreachable: keep what we have */}
 }
@@ -647,11 +799,11 @@ function importData(e){const f=e.target.files[0];e.target.value='';
  f.text().then(t=>{const d=JSON.parse(t);if(!d||!['kit','munari'].includes(d.app))throw 0;let n=0;
   (Array.isArray(d.user)?d.user:[]).slice(0,100).forEach(u=>{
    if(!u||typeof u.n!=='string'||typeof u.html!=='string')return;
-   const nm=u.n.trim().slice(0,40),h=clean(u.html.slice(0,6000).trim()),c=String(u.css||'').slice(0,6000).trim();
+   const nm=u.n.trim().slice(0,40),h=clean(u.html.slice(0,6000).trim()),c=String(u.css||'').slice(0,6000).trim(),jj=String(u.js||'').slice(0,6000).trim();
    if(nm.length<3||!h||!okCss(c))return;
    const id=/^u[a-z0-9]{1,20}$/.test(u.id)?u.id:'u'+Date.now().toString(36)+n;
    if(C.some(x=>x.id===id))return;
-   C.push({id,n:nm,cat:ACATS.includes(u.cat)?u.cat:'Other',v:Math.max(0,Math.min(100,Math.round(+u.v)||0)),likes:0,custom:true,html:h,css:c,code:(h+(c?'\n\n'+c:'')).trim()});n++});
+   C.push({id,n:nm,cat:ACATS.includes(u.cat)?u.cat:'Other',v:Math.max(0,Math.min(100,Math.round(+u.v)||0)),likes:0,custom:true,html:h,css:c,js:okJs(jj)?jj:'',code:(h+(c?'\n\n'+c:'')).trim()});n++});
   N=C.length;
   const keep=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'):[];
   keep(d.liked).forEach(id=>{const k=C.findIndex(c=>c.id===id);if(k>=0)liked.add(k)});

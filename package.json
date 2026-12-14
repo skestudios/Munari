@@ -41,6 +41,8 @@
     "check": "npm test && npm run build",
     "dev": "wrangler dev",
     "db:migrate:auth": "wrangler d1 execute kit-db --remote --file=migrations/002_github_auth.sql",
+    "db:migrate:js": "wrangler d1 execute kit-db --remote --file=migrations/003_javascript.sql",
+    "db:migrate:lang": "wrangler d1 execute kit-db --remote --file=migrations/004_languages.sql",
     "db:init": "wrangler d1 execute kit-db --remote --file=schema.sql",
     "db:init:local": "wrangler d1 execute kit-db --local --file=schema.sql",
     "deploy": "wrangler deploy"

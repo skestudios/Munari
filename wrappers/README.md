@@ -2,7 +2,9 @@
 
 The app is one file, `app/munari.html`. These wrappers package it for each platform. Prebuilt files are attached to each [release](https://github.com/skestudios/Munari/releases); this page is for maintainers and anyone building from source.
 
-The workflows run on GitHub Actions. Open the **Actions** tab, pick a workflow, press **Run workflow**, then download the file from **Artifacts** when the run finishes.
+**Release apps** runs by itself when you publish a release and attaches every platform's file to it under a fixed name (`Munari-Android.apk`, `Munari-Windows-Setup.exe`, `Munari-Windows-Portable.exe`, `Munari-macOS-arm64.dmg`, `Munari-macOS-x64.dmg`, `Munari-Linux.AppImage`, `Munari-Linux.deb`). The README download buttons rely on those names, so do not rename them.
+
+The other workflows run on GitHub Actions by hand. Open the **Actions** tab, pick a workflow, press **Run workflow**, then download the file from **Artifacts** when the run finishes.
 
 | Workflow | Produces | Notes |
 | --- | --- | --- |

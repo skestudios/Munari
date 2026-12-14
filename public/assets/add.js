@@ -1,4 +1,4 @@
-import { okCss, doc, gauge } from './shared.js';
+import { okCss, okJs, cleanFiles, LANGS, FILES, langLabel, doc, gauge } from './shared.js';
 
 const $ = s => document.querySelector(s);
 const store = {
@@ -33,8 +33,31 @@ $('#cgo').onclick = async () => {
     location.reload();
   } catch (e) { msg.textContent = e.message; $('#cgo').disabled = false; }
 };
-const prev = () => { $('#pv').srcdoc = doc($('#html').value, $('#css').value); };
-['html', 'css'].forEach(i => $('#' + i).addEventListener('input', prev));
+const prev = () => { const j = okJs($('#js').value) ? $('#js').value : ''; $('#pv').setAttribute('sandbox', j ? 'allow-scripts' : ''); $('#pv').srcdoc = doc($('#html').value, $('#css').value, j); };
+['html', 'css', 'js'].forEach(i => $('#' + i).addEventListener('input', prev));
+
+// Source files for other languages: stored and shown as text, never run.
+const rows = () => [...document.querySelectorAll('#srcfiles .sf')];
+const extHint = () => LANGS.find(l => l.id === $('#lang').value).exts.map(e => '.' + e).join(' ');
+const addRow = () => {
+  if (rows().length >= FILES.max) return;
+  const d = document.createElement('div'); d.className = 'sf';
+  const n = document.createElement('input'); n.placeholder = 'File name, e.g. Button' + (LANGS.find(l => l.id === $('#lang').value).exts[0] ? '.' + LANGS.find(l => l.id === $('#lang').value).exts[0] : ''); n.maxLength = 40; n.setAttribute('aria-label', 'File name');
+  const t = document.createElement('textarea'); t.maxLength = FILES.code; t.placeholder = 'Paste the code'; t.setAttribute('aria-label', 'File code');
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'btn'; x.textContent = 'Remove file';
+  x.addEventListener('click', () => { d.remove(); if (!rows().length) addRow(); });
+  d.append(n, t, x); $('#srcfiles').append(d);
+};
+$('#lang').addEventListener('change', () => {
+  const web = $('#lang').value === 'web';
+  $('#srcbox').hidden = web;
+  $('#srch').textContent = 'Your ' + langLabel($('#lang').value) + ' code';
+  if (!web && !rows().length) addRow();
+  $('#addfile').hidden = rows().length >= FILES.max;
+  for (const n of document.querySelectorAll('#srcfiles input')) n.placeholder = 'File name, e.g. Button' + (LANGS.find(l => l.id === $('#lang').value).exts[0] ? '.' + LANGS.find(l => l.id === $('#lang').value).exts[0] : '');
+});
+$('#addfile').addEventListener('click', () => { addRow(); $('#addfile').hidden = rows().length >= FILES.max; });
+const collectFiles = () => $('#lang').value === 'web' ? [] : rows().map(r => ({ name: r.querySelector('input').value, code: r.querySelector('textarea').value }));
 // The dial on this page follows the slider, so you see how loud the component reads.
 const dial = () => { $('#vo').textContent = $('#v').value; $('#gw').innerHTML = gauge(+$('#v').value, 'hero', 'INTENSITY'); };
 $('#v').addEventListener('input', dial);
@@ -46,6 +69,8 @@ $('#go').onclick = async () => {
   msg.textContent = '';
   if (!$('#license').checked) { msg.textContent = 'Please confirm you have the rights to upload this component.'; return; }
   if (!okCss($('#css').value)) { msg.textContent = 'That CSS uses something that is not allowed.'; return; }
+  if (cleanFiles($('#lang').value, collectFiles()) === null) { msg.textContent = 'Check the source files: 1 to 6 files, a file type that matches the language (' + extHint() + '), up to 8,000 characters each, and no repeated names.'; return; }
+  if (!okJs($('#js').value)) { msg.textContent = 'That JavaScript uses something that is not allowed (network, storage, navigation, eval and similar).'; return; }
   const token = signedIn ? '' : ($('#token').value.trim() || store.get('kit.tok.' + un));
   $('#go').disabled = true;
   try {
@@ -53,7 +78,7 @@ $('#go').onclick = async () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify({
-        username: un, name: $('#name').value, cat: $('#cat').value, v: +$('#v').value, html: $('#html').value, css: $('#css').value,
+        username: un, name: $('#name').value, cat: $('#cat').value, v: +$('#v').value, html: $('#html').value, css: $('#css').value, js: $('#js').value, lang: $('#lang').value, files: collectFiles(),
         descr: $('#descr').value, tags: $('#tags').value, license: $('#license').checked,
         display: $('#display').value, role: $('#role').value, bio: $('#bio').value,
       }),

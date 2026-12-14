@@ -1,5 +1,5 @@
 // Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
-import { CATS, USER_RE, RESERVED, LIMITS, okCss, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
+import { CATS, USER_RE, RESERVED, LIMITS, okCss, okJs, LANG_IDS, cleanFiles, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
 import { homePage, profilePage, addPage, adminPage, notFoundPage } from './pages.js';
 
 export const RATE = { postPerHour: 20, newUserPerDay: 5 };
@@ -68,17 +68,23 @@ async function createApi(req, u, store, now, env) {
   if (name.length < 3) return json({ error: 'Give it a name (3+ letters)' }, 400);
   const css = str(b.css, LIMITS.css);
   if (!okCss(css)) return json({ error: 'That CSS uses something that is not allowed' }, 400);
+  const js = str(b.js, LIMITS.js);
+  if (!okJs(js)) return json({ error: 'That JavaScript uses something that is not allowed (network, storage, navigation, eval and similar)' }, 400);
+  const lang = LANG_IDS.includes(b.lang) ? b.lang : 'web';
+  const files = cleanFiles(lang, b.files);
+  if (files === null) return json({ error: lang === 'web' ? 'Source files are only for other languages' : 'Check the source files: 1 to 6 files, the right file type for the language, up to 8,000 characters each' }, 400);
+  const filesJson = files.length ? JSON.stringify(files) : '';
   const clean = cleanHtml(str(b.html, LIMITS.html));
   if (!clean) return json({ error: 'Add some HTML first' }, 400);
   if (b.license !== true) return json({ error: 'Please agree to share it under the CC0 licence' }, 400);
   const v = Number.isFinite(+b.v) ? Math.max(0, Math.min(100, Math.round(+b.v))) : 40;
-  const comp = { id: 'c' + hex(6), username: un, name, cat: CATS.includes(b.cat) ? b.cat : 'Other', v, html: clean, css, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
+  const comp = { id: 'c' + hex(6), username: un, name, cat: CATS.includes(b.cat) ? b.cat : 'Other', v, html: clean, css, js, lang, files: filesJson, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
   const prof = { name: str(b.display, LIMITS.display), role: str(b.role, LIMITS.role), bio: str(b.bio, LIMITS.bio) };
 
   const existing = await store.getUser(un);
   if (existing) {
     if (!sess && !(await authed(req, existing))) return json({ error: existing.github_id != null ? 'That username belongs to a GitHub account. Sign in with GitHub to publish.' : 'That username is taken. Use the browser where you first posted, paste your token, or pick another.' }, 403);
-    if (await store.hasDuplicate(un, clean, css)) return json({ error: 'You already submitted this exact component' }, 409);
+    if (await store.hasDuplicate(un, clean, css, js, filesJson)) return json({ error: 'You already submitted this exact component' }, 409);
     const r = await store.addComponent(comp, prof, LIMITS.perUser, LIMITS.pending);
     if (r === 'pending') return json({ error: `You have ${LIMITS.pending} components awaiting review. Wait for some to be reviewed.` }, 429);
     if (r !== 'ok') return json({ error: `Component limit reached (${LIMITS.perUser})` }, 429);
@@ -108,8 +114,20 @@ async function deleteApi(req, u, id, store, now) {
 // ADMIN_KEY is a Worker secret. For stronger protection also put /admin* behind Cloudflare Access.
 const isAdmin = (req, key) => { const t = (/^Bearer (.{16,200})$/.exec(req.headers.get('authorization') || '') || [])[1]; return !!(key && t && same(t, key)); };
 
+// Brute-force guard: one wrong key locks that network out of the admin API for 10 minutes, even if the right key follows.
+// A request with no key at all (the page just opening) is not counted.
+const ADMIN_LOCK_MS = 600000;
 async function adminApi(req, u, p, store, now, env) {
-  if (!isAdmin(req, env.ADMIN_KEY)) return json({ error: 'Not allowed' }, 403);
+  const lockKey = 'adminlock:' + (await sha(req.headers.get('cf-connecting-ip') || 'unknown')).slice(0, 16);
+  const until = await store.lockedUntil(lockKey, now);
+  if (until) return json({ error: 'Too many wrong keys. Try again later.', retry_after: Math.ceil((until - now) / 1000) }, 429, { 'retry-after': String(Math.ceil((until - now) / 1000)) });
+  if (!isAdmin(req, env.ADMIN_KEY)) {
+    if (/^Bearer\s+\S/.test(req.headers.get('authorization') || '')) {
+      await store.lock(lockKey, now + ADMIN_LOCK_MS, now);
+      return json({ error: 'Not allowed', locked_minutes: ADMIN_LOCK_MS / 60000 }, 403);
+    }
+    return json({ error: 'Not allowed' }, 403);
+  }
   const m = req.method;
   if (p === '/api/admin/queue') {
     if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });

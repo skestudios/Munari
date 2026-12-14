@@ -28,7 +28,15 @@
       "output": "dist"
     },
     "mac": {
-      "target": "dmg",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
       "identity": null,
       "category": "public.app-category.developer-tools"
     },
@@ -46,7 +54,22 @@
       "category": "Development",
       "maintainer": "Munari <munari@users.noreply.github.com>"
     },
-    "publish": null
+    "publish": null,
+    "dmg": {
+      "artifactName": "Munari-macOS-${arch}.${ext}"
+    },
+    "nsis": {
+      "artifactName": "Munari-Windows-Setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Munari-Windows-Portable.${ext}"
+    },
+    "appImage": {
+      "artifactName": "Munari-Linux.${ext}"
+    },
+    "deb": {
+      "artifactName": "Munari-Linux.${ext}"
+    }
   },
   "desktopName": "munari.desktop"
 }

@@ -18,9 +18,9 @@ Browse, swipe, and publish HTML/CSS snippets. Every component is CC0.
 
 <div align="center">
 
-<img src="docs/screenshots/home.png" alt="Munari Explorer: search, category filters and component cards with intensity rings" width="270">&nbsp;&nbsp;&nbsp;<img src="docs/screenshots/add-popup.png" alt="The Add popup asks you to confirm you have the rights to upload before redirecting to the website" width="270">
+<img src="docs/screenshots/browse.png" alt="Munari Browse tab: swipe through components one at a time with a live preview and an intensity gauge" width="270">&nbsp;&nbsp;&nbsp;<img src="docs/screenshots/explorer.png" alt="Munari Explorer tab: search, category filters and a grid of component cards" width="270">
 
-<sub>The Explorer home screen, and the confirmation shown before publishing.</sub>
+<sub>The Browse tab (swipe through components) and the Explorer tab (search and filter).</sub>
 
 </div>
 
@@ -31,6 +31,9 @@ Browse, swipe, and publish HTML/CSS snippets. Every component is CC0.
 Munari is a community library of tiny UI components: buttons, toggles, cards, loaders and more. Each one is a few lines of HTML and CSS that you can preview live and copy into your own project, with no licence strings attached.
 
 - **Safe by design.** Submissions are sanitised against an allow-list, reviewed by a moderator, and rendered only inside sandboxed iframes.
+- **Many languages.** React, Vue, Svelte, Angular, Tailwind, Web Components, Swift, Kotlin, Flutter, Android XML, Python and Unity C#. Source files are shown as text (never run) next to a live HTML/CSS preview.
+- **Animations with JavaScript.** Add an optional script. It runs in a locked sandbox with no network or storage, and a person reads it before it goes public.
+- **Download as a zip.** One tap saves any component as `index.html` + `style.css` (+ `script.js` when it has one), ready to open or drop into a project.
 - **Free to use.** All components are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 - **Runs anywhere.** A website, an installable web app, and native apps for Android, Windows, macOS, Linux and iOS.
 - **Open data.** Approved components are published to [`data/`](data/) as plain JSONL files with checksums, so you can read, search or mirror the whole collection.
@@ -44,21 +47,37 @@ Installable web app: open `/app/` on the deployed site and use *Install* (Chrome
 
 ## Download
 
-Prebuilt apps are attached to each [release](https://github.com/skestudios/Munari/releases).
+**New to GitHub? Tap your device below. The file downloads straight away, with no account or sign-in needed.**
 
-| Platform | File |
-| --- | --- |
-| Android | `.apk` |
-| Windows | `.exe` installer and portable |
-| macOS | `.dmg` |
-| Linux | `.AppImage`, `.deb` |
-| iOS | Install the web app from Safari (see above) |
+<div align="center">
+
+[![Android](https://img.shields.io/badge/Android-Download_.apk-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/skestudios/Munari/releases/latest/download/Munari-Android.apk)
+[![Windows](https://img.shields.io/badge/Windows-Download_.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/skestudios/Munari/releases/latest/download/Munari-Windows-Setup.exe)
+
+[![macOS Apple Silicon](https://img.shields.io/badge/macOS_Apple_Silicon-Download_.dmg-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/skestudios/Munari/releases/latest/download/Munari-macOS-arm64.dmg)
+[![macOS Intel](https://img.shields.io/badge/macOS_Intel-Download_.dmg-555555?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/skestudios/Munari/releases/latest/download/Munari-macOS-x64.dmg)
+
+[![Linux AppImage](https://img.shields.io/badge/Linux-Download_.AppImage-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/skestudios/Munari/releases/latest/download/Munari-Linux.AppImage)
+[![Linux deb](https://img.shields.io/badge/Debian%2FUbuntu-Download_.deb-A81D33?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/skestudios/Munari/releases/latest/download/Munari-Linux.deb)
+
+</div>
+
+| Your device | Download | Then |
+| --- | --- | --- |
+| Android phone or tablet | [Munari-Android.apk](https://github.com/skestudios/Munari/releases/latest/download/Munari-Android.apk) | Open the file. If asked, allow installs from your browser or Files app. |
+| Windows | [Munari-Windows-Setup.exe](https://github.com/skestudios/Munari/releases/latest/download/Munari-Windows-Setup.exe) (installer), or [Munari-Windows-Portable.exe](https://github.com/skestudios/Munari/releases/latest/download/Munari-Windows-Portable.exe) (no install) | Double-click it. |
+| Mac with Apple chip (M1 or newer) | [Munari-macOS-arm64.dmg](https://github.com/skestudios/Munari/releases/latest/download/Munari-macOS-arm64.dmg) | Open it and drag Munari into Applications. |
+| Mac with Intel chip | [Munari-macOS-x64.dmg](https://github.com/skestudios/Munari/releases/latest/download/Munari-macOS-x64.dmg) | Same as above. Not sure which Mac you have? Apple menu → About This Mac. |
+| Linux | [Munari-Linux.AppImage](https://github.com/skestudios/Munari/releases/latest/download/Munari-Linux.AppImage), or [Munari-Linux.deb](https://github.com/skestudios/Munari/releases/latest/download/Munari-Linux.deb) | See the note below. |
+| iPhone and iPad | Open the website in Safari | Share → Add to Home Screen. |
+
+These links always give you the newest version. All versions are on the [Releases page](https://github.com/skestudios/Munari/releases).
 
 Builds are not yet code-signed, so your operating system may show a warning the first time you open them:
 
 - **Windows:** SmartScreen shows "unknown publisher". Choose *More info*, then *Run anyway*.
 - **macOS:** right-click the app and choose *Open* the first time.
-- **Linux:** `chmod +x Munari-*.AppImage && ./Munari-*.AppImage`, or install the `.deb`.
+- **Linux:** `chmod +x Munari-Linux.AppImage && ./Munari-Linux.AppImage`, or install the `.deb`.
 - **Android:** allow installs from your browser or file manager when prompted.
 
 ## Self-hosting
@@ -99,7 +118,7 @@ npm run db:init:local && npm run dev
 
 ### Moderation and publishing
 
-Every submission starts as *pending*. Open `/admin`, enter your key, then approve or reject. A weekly GitHub Actions workflow (**Weekly export**) re-validates approved components and writes them to `data/`. It needs the repository secrets `SITE` and `ADMIN_KEY`; set the repository variable `PAUSE=1` to stop it.
+Every submission starts as *pending*. Open `/admin`, enter your key, then approve or reject. One wrong key locks your network out of the admin for 10 minutes, so type it carefully. A weekly GitHub Actions workflow (**Weekly export**) re-validates approved components and writes them to `data/`. It needs the repository secrets `SITE` and `ADMIN_KEY`; set the repository variable `PAUSE=1` to stop it.
 
 ## API
 

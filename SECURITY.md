@@ -13,7 +13,9 @@ Please report vulnerabilities privately through GitHub Security Advisories ("Rep
 - **`/app/`** is served as a static file (outside the Worker's page CSP) because the app is first-party code with inline script. Remote components still render only in sandboxed iframes. The desktop wrapper runs with `sandbox: true`, no Node, and opens external links in the system browser.
 - **Writes** must be same-origin JSON; errors never leak internals.
 
-- **Moderation:** nothing is public until approved; the export re-validates every item and refuses unclean HTML/CSS. `/admin` needs the `ADMIN_KEY` secret (also protect it with Cloudflare Access).
+- **JavaScript:** components may include a script. It runs only in `<iframe sandbox="allow-scripts">` (no same-origin, no top navigation, no popups) with a CSP of `default-src 'none'`, so it cannot make requests, read storage or cookies, or reach the page or your account. A deny-list refuses network, storage, navigation, `eval` and escape tricks when you submit and again at export, and a reviewer reads every script before approving. A script can still use CPU (for example an endless loop) inside its own frame; reject those.
+- **Source files (other languages):** React, Swift, Kotlin and the rest are stored only as text. They are never run or rendered as HTML anywhere (the pages use `textContent`/escaping, the zip just contains the text). File names are restricted to `letters, digits, . _ -` with an extension allowed for that language (so no `.exe`, `.sh` or paths), at most 6 files, and the weekly export re-checks all of it.
+- **Moderation:** nothing is public until approved; the export re-validates every item and refuses unclean HTML/CSS. `/admin` needs the `ADMIN_KEY` secret ; one wrong key locks that network out for 10 minutes (also protect it with Cloudflare Access).
 
 ## Known limits
 - Old token accounts cannot be recovered if the token is lost; they can be linked to GitHub while the token still works.

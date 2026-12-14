@@ -1,5 +1,5 @@
 // Admin review queue. The key lives in sessionStorage only (cleared when the tab closes).
-import { doc, word, gauge } from './shared.js';
+import { doc, word, gauge, okJs, langLabel, parseFiles } from './shared.js';
 
 const $ = s => document.querySelector(s);
 const mem = {};
@@ -8,6 +8,15 @@ $('#key').value = ss.get('munari.admin');
 let tab = 'pending';
 
 const call = (path, opts = {}) => fetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + $('#key').value.trim() } });
+
+// Other-language components: show the stored source as plain text (never rendered or run).
+function srcFiles(c) {
+  const files = c.lang && c.lang !== 'web' ? parseFiles(c.files) : [];
+  if (!files.length) return '';
+  return el('div', { className: 'js' },
+    el('p', { className: 'hd' }, `Language: ${langLabel(c.lang)}. Source is shown as text and never run.`),
+    el('pre', {}, files.map(f => `/* ===== ${f.name} ===== */\n${f.code}`).join('\n\n')));
+}
 
 function el(tag, props = {}, ...kids) {
   const n = Object.assign(document.createElement(tag), props);
@@ -21,7 +30,11 @@ const ACTIONS = { pending: ['approve', 'reject'], approved: ['reject'], rejected
 function item(c) {
   const frame = el('iframe', { title: c.name });
   frame.setAttribute('sandbox', '');
-  frame.srcdoc = doc(c.html, c.css);
+  frame.srcdoc = doc(c.html, c.css);            // the script is never run until the reviewer asks
+  const script = c.js ? el('div', { className: 'js' },
+    el('p', { className: 'hd' }, okJs(c.js) ? 'Contains JavaScript. Read it, then approve only if it is just an animation.' : 'Contains JavaScript that fails the safety check. Reject it.'),
+    el('pre', {}, c.js),
+    okJs(c.js) ? el('button', { className: 'btn', onclick: () => { frame.setAttribute('sandbox', 'allow-scripts'); frame.srcdoc = doc(c.html, c.css, c.js); } }, 'Run script in the sandbox') : '') : '';
   const reason = el('input', { placeholder: 'Reason (optional)', maxLength: 200 });
   const act = action => async () => {
     const r = await call('/api/admin/review', { method: 'POST', body: JSON.stringify({ id: c.id, action, reason: reason.value }) });
@@ -30,6 +43,8 @@ function item(c) {
   const btn = { approve: el('button', { className: 'btn ok', onclick: act('approve') }, 'Approve'), reject: el('button', { className: 'btn no', onclick: act('reject') }, 'Reject') };
   const card = el('article', { className: 'card' },
     el('div', { className: 'pv' }, frame),
+    script,
+    srcFiles(c),
     el('div', { className: 'cm' }, el('div', {}, el('b', {}, c.name), el('small', {}, `${c.cat} · ${word(c.v)}`)), el('span', { className: 'ring' }, String(c.v))),
     el('a', { className: 'by', href: '/profile/user/' + encodeURIComponent(c.username) }, '@' + c.username),
     el('p', { className: 'hd' }, [c.descr, c.tags && '#' + c.tags.split(',').join(' #'), c.status === 'rejected' && c.reason && 'Rejected: ' + c.reason].filter(Boolean).join(' · ')),
@@ -48,7 +63,7 @@ function paint(counts) {
 
 async function refresh(showErr = true) {
   const r = await call('/api/admin/queue?status=' + tab);
-  if (!r.ok) { if (showErr) $('#msg').textContent = r.status === 403 ? 'Wrong key.' : 'Could not load (' + r.status + ')'; return; }
+  if (!r.ok) { if (showErr) { const d = await r.json().catch(() => ({})); $('#msg').textContent = r.status === 429 ? `Too many wrong keys. Try again in ${Math.max(1, Math.ceil((d.retry_after || 600) / 60))} min.` : r.status === 403 ? 'Wrong key. This network is now locked for 10 minutes.' : 'Could not load (' + r.status + ')'; } return; }
   const d = await r.json();
   ss.set('munari.admin', $('#key').value.trim());
   $('#msg').textContent = '';
