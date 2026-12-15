@@ -1,0 +1,43 @@
+# Munari
+
+> Munari is an open gallery of small, copy-ready UI components. People browse components one at a time (swipe feed) or in a searchable list, preview each one live, copy its HTML, CSS and JavaScript, or download it as a zip. Every component is released under CC0 (public domain); the code of the project is MIT. It runs as a website, an installable web app and apps for Android, Windows, macOS and Linux. Made by skestudios.
+
+Not to be confused with `@petepetrash/munari` (github.com/petekp/munari), an unrelated React and WebGPU library that shares the name.
+
+- Website: https://munari.skestudio.in/
+- Source code: https://github.com/skestudios/Munari
+- Downloads: https://github.com/skestudios/Munari/releases/latest
+- Open data (all approved components as JSONL with checksums): https://github.com/skestudios/Munari/tree/main/data
+- License: code MIT, components CC0 1.0
+
+## What it does
+
+- Browse: swipe through components one at a time, each with a live preview and an intensity gauge (calm to intense).
+- Explorer: a searchable list with category and language filters; every card is a live, interactive preview.
+- Component page: the live component, Like, Download, Report and Save, its code in tabs (HTML, CSS, JS, or one tab per source file), and similar components.
+- Add: sign in with GitHub, write HTML/CSS (and optional JavaScript or framework source), submit for review. Nothing is public until a moderator approves it.
+- Languages: HTML/CSS, React, Vue, Svelte, Angular, Tailwind, Web Components, Swift/SwiftUI, Kotlin/Compose, Flutter/Dart, Android XML, Python, Unity/C#.
+
+## How it stays safe
+
+- Submissions are sanitised against an allow-list, reviewed by a person, and rendered only inside sandboxed iframes with a Content Security Policy that allows no network access.
+- Non-web source files are shown as text and never executed.
+
+## How it is built
+
+- Cloudflare Worker + D1 database; the app is a single HTML file (`app/munari.html`); Electron and Capacitor wrappers produce the desktop and mobile apps.
+- The app only keeps the components near the screen in the page (windowed lists) and loads community components in chunks, so it stays smooth on low-end phones.
+
+## API (JSON, CORS enabled)
+
+- `GET /api/components?user=&cat=&q=&limit=&before=` returns approved components.
+- `POST /api/components` submits a component for review (GitHub sign-in required).
+- `GET /healthz` liveness check.
+
+## Docs
+
+- README: https://github.com/skestudios/Munari#readme
+- Architecture: https://github.com/skestudios/Munari/blob/main/docs/ARCHITECTURE.md
+- Contributing: https://github.com/skestudios/Munari/blob/main/CONTRIBUTING.md
+- Security policy: https://github.com/skestudios/Munari/blob/main/SECURITY.md
+- Changelog: https://github.com/skestudios/Munari/blob/main/CHANGELOG.md

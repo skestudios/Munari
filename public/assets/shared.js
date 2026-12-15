@@ -91,30 +91,35 @@ export function parseFiles(s) {
 // ---------- JavaScript ----------
 // Scripts only ever run inside <iframe sandbox="allow-scripts"> (no same-origin) under a CSP with no network,
 // so this list is a quality gate and a first filter for the reviewer, not the security boundary.
-const JS_BAD = [
-  /\b(fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|importScripts|sendBeacon|eval|Function|require|localStorage|sessionStorage|indexedDB|caches|cookie|postMessage|srcdoc|insertAdjacentHTML|outerHTML|innerHTML|createContextualFragment|DOMParser|Proxy|Reflect|constructor|__proto__|__defineGetter__|__defineSetter__)\b/,
-  /\bimport\s*[(\s{*'"]|\bexport\s/,
-  /\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b/,
-  /\b(location|history|navigator)\s*[.=\[]/,
-  /\b(window|self|globalThis|this|top|parent|document)\s*\[/,
-  /\bopen\s*\(/,
-  /\bset(Timeout|Interval)\s*\(\s*['"`]/,
-  /\\(u|x)[0-9a-fA-F{]/,
-  /<\/?script|<!\-\-|-\->|<\/|\bjavascript:|\bdata:text/i,
+const JS_RULES = [
+  [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],
+  [/\b(localStorage|sessionStorage|indexedDB|caches|cookie)\b/, 'storage or cookies'],
+  [/\b(eval|Function|Proxy|Reflect)\b|\bset(Timeout|Interval)\s*\(\s*['"`]/, 'eval, Function or code in a string'],
+  [/\b(location|history|navigator)\s*[.=\[]|\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b|(?<![.\w])open\s*\(|\bpostMessage\b|\bsrcdoc\b/, 'navigation, popups or messaging with the page'],
+  [/\b(window|self|globalThis|document|top|parent)\s*\[|(\.|\[\s*['"`])\s*constructor\b|__proto__|__defineGetter__|__defineSetter__|\bcreateContextualFragment\b|\bdocument\s*\.\s*write/, 'a way to reach hidden browser features'],
+  [/\[\s*['"`]\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\s*['"`]\s*\]/, 'a way to reach hidden browser features', true],
+  [/\bimport\s*[(\s{*'"]|\bexport\s/, 'import or export'],
+  [/<\/script|<!\-\-/i, 'a closing script tag or an HTML comment opener'],
 ];
-export function okJs(js) {
+// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.
+export function jsProblem(js) {
   const j = String(js ?? '');
-  if (j.length > LIMITS.js) return false;
-  const c = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
-  return !JS_BAD.some(r => r.test(c));
+  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';
+  const nc = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  const bare = nc.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;
+  if (/\\/.test(bare)) return 'escape sequences outside of text';
+  return '';
 }
+export const okJs = js => jsProblem(js) === '';
 
 // ---------- HTML ----------
-const HTML_TAGS = new Set('a abbr article aside b blockquote br button caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));
-const SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask title desc'.split(' '));
+const HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));
+const SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));
 const VOID = new Set(['br', 'hr', 'img', 'input']);
 const ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));
-const SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id'.split(' '));
+const SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));
+const ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;
 const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\b[\s\S]*?<\/\1\s*>/gi;
 const TAG_RE = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
 const ATTR_RE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -130,6 +135,7 @@ function cleanAttrs(raw) {
     if (k.startsWith('on')) ok = false;
     else if (k === 'href') ok = /^#[\w-]*$/.test(v);
     else if (k === 'src') ok = /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(v);
+    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());
     else if (k === 'style') ok = !v.includes('&') && okCss(v);
     else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);
     if (!ok) continue;

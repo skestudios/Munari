@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [Unreleased]
 
 ### Added
+- README rewritten shorter and cleaner; the self-hosting and API details moved to `docs/SELF-HOSTING.md` and `docs/API.md`. One description used everywhere (GitHub About, `package.json`, the website).
+- Discoverability. A new README (what it is, features, install, how it works, self-hosting, API, FAQ) with fresh screenshots, including the component page; one clean page description plus canonical, Open Graph, Twitter and JSON-LD tags on the home page; `public/robots.txt`, `public/sitemap.xml`; `llms.txt` (repository root and `/llms.txt`) describing the project for AI search; a 1280x640 social preview image (`docs/assets/social-preview.png`); richer `package.json` keywords.
+- The code on the component page now has tabs: HTML, CSS and JS for web components (only the ones that have code), one tab per source file for other languages (such as `Counter.swift` and `Theme.swift`), and a Preview tab with the HTML/CSS/JS that powers the live preview. Copy copies the tab you are looking at.
+- Component page. Tapping Open in the Explorer (or a result in search, or a row in Saved or Profile) opens a separate page instead of jumping to the Browse tab. It shows the live, interactive component, the Like, Download, Report and Save row, the component's code with a Copy button, and a Similar components list shown as Explorer-style cards with live previews (same category and language first, closest intensity next; a preview runs only while its card is on screen). Tapping a similar component opens its page; the back arrow or the phone's back button returns step by step, and the Explorer list is still where you left it. Previews behind the page are stopped.
+- Windowed lists, the way Pinterest does it. The Explorer keeps the full list height but only the cards on screen plus a small buffer exist in the page; cards that scroll far away are removed and new ones are created as you scroll. Browse does the same with its slides. With 1,500 components the page holds about 5 cards, 7 slides and at most 3 running previews. A live preview starts only for cards on screen and only after scrolling pauses, one or a few per frame (fewer on weak devices), so a low-spec phone never starts many at once. The buffer, the number of previews and the pause are set by the Low, Medium or High performance mode.
+- Community components are fetched in chunks: only the newest shard at start, the next one when you get near the end of Browse or the Explorer list, and all of them when you open search.
+- Previews no longer keep running behind the tab you are not on.
+- Device-aware performance. The app reads RAM, CPU cores, data saver and reduced-motion, then times a few real frames, and picks Low, Medium or High (Settings > Appearance can override it). Low mode turns off blur, shadows and animations and keeps only the component you are looking at running. Previews are mounted only near the screen and dropped when far, in both Browse and Explorer.
+- Explorer redesign: no counter, title or search bar. A search icon in the corner opens a full-screen search. Cards are large, one per row, and interactive without opening; the intensity meter and the category/intensity line are gone.
+- The counter pill is hidden on Browse and Explorer.
+- Canvas and SVG animation (`<canvas>`, `<animate>`, `<animateTransform>`, `<animateMotion>`, `<set>`, `<text>`, `<pattern>`) are now kept, so those animations run in the sandbox. SVG animation may only target harmless presentation attributes (never `href` or an event handler).
+- When a script is refused, the Add page and the API now say why.
+- `test/app.test.mjs`.
 - Languages. A component can now be React, Vue, Svelte, Angular, Tailwind, Web Component, Swift/SwiftUI, Kotlin/Compose, Flutter/Dart, Android XML, Python, Unity/C# or Other, with up to 6 source files (the right file type for the language, 8,000 characters each, 24,000 in total). The source is stored and shown as text and is never run; the HTML/CSS (and optional JS) stays as the safe live preview.
 - The Add form has a language picker and a file editor. The Explorer shows the language on each card, finds components by language in search, and has language chips when more than one language is present. The admin page shows the source as plain text.
 - The zip download of a non-web component holds `source/` (your files), `preview/` (the plain HTML/CSS/JS) and a `README.txt`.
@@ -28,6 +41,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - Profile screen shows a "Sign in with GitHub" card with a short trust note to every signed-out user, in the installed app too (it opens the website to sign in), not only under Settings.
 
 ### Fixed
+- Copy code only selected the text in some viewers, because they block the browser clipboard. It now falls back to the older copy method, and only selects the text if both fail.
+- Open in the Explorer no longer switches to Browse and scrolls to that component.
+- Tapping a component in Explorer sent the list back to the top. Any tap that no other handler took was read as a tab tap, because the page body also carries the current tab name. Only the real tab buttons switch tabs now.
+- The bottom bar lost its raised Add button and active-tab look on weak devices (Low mode). It looks the same in every performance mode again.
+- Animations that worked elsewhere did nothing here: `<canvas>` and SVG `<animate>` were stripped, and the script check refused ordinary code (classes with `constructor`, `innerHTML`, `this[...]`, `</div>` in strings). The check now only refuses network, storage, navigation, `eval` and escape tricks, and a refused script is explained instead of silently dropped.
+- Typing in a component on the Browse tab moved the screen to the next component. The keyboard resizes the screen and the resize handler passed the event as the offset, so the feed was not re-placed. It now re-places the feed and never lets focusing a field scroll it.
 - The browser previews (`preview/web.html`) cut their own scripts short, so the language picker and other page scripts did nothing there. `test/preview.test.mjs` now guards this.
 - The weekly export now explains failures (wrong key, wrong SITE, locked out) and accepts a SITE without `https://` or with a trailing slash.
 - The Frosted sign-in and Hard-shadow buttons snippets were missing their HTML; they now include it.

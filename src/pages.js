@@ -192,6 +192,7 @@ export const addPage = (username = '') => shell('Add a component', panel('<h1>Ad
 <label><span>HTML</span><textarea id="html" maxlength="${LIMITS.html}" placeholder='<button class="btn">Hello</button>'></textarea></label>
 <label><span>CSS</span><textarea id="css" maxlength="${LIMITS.css}" placeholder=".btn{padding:12px 20px;border-radius:12px}"></textarea></label>
 <label><span>JavaScript (optional, for animation)</span><textarea id="js" maxlength="${LIMITS.js}" placeholder="document.querySelector('.btn').onclick = () => alert('hi')"></textarea></label>
+<p class="note" id="jsmsg" hidden style="color:#b3261e"></p>
 <p class="note">Scripts run in a locked sandbox: no network, no storage, no access to the page. A person reads every script before it goes public.</p>
 <div class="row"><label><span>Short description (optional)</span><input id="descr" maxlength="${LIMITS.descr}" placeholder="What is it for?"></label><label><span>Tags (optional, comma separated)</span><input id="tags" maxlength="100" placeholder="toggle, switch"></label></div>
 <label><span>Live preview</span></label><div class="live"><iframe id="pv" sandbox tabindex="-1" title="Live preview"></iframe></div>

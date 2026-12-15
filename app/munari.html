@@ -2,10 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>Munari — UI Component Browser</title>
+<title>Munari: open gallery of copy-ready UI components</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox=%22240 200 775 808%22 width=%2264%22 height=%2264%22%3E%3Crect x=%22240%22 y=%22200%22 width=%22775%22 height=%22808%22 rx=%22200%22 fill=%22%23000%22/%3E%3Cg fill=%22%23fff%22%3E%3Crect x=%22240%22 y=%22457%22 width=%22775%22 height=%2223%22/%3E%3Crect x=%22568%22 y=%22357%22 width=%22121%22 height=%22334%22 rx=%226%22/%3E%3Crect x=%22614%22 y=%22690%22 width=%2226%22 height=%2288%22/%3E%3Crect x=%22415%22 y=%22777%22 width=%22424%22 height=%2269%22 rx=%226%22/%3E%3C/g%3E%3C/svg%3E" />
-<meta name="description" content="Munari is an open source, swipeable browser for UI components." />
-<meta name="description" content="A swipeable mobile feed for browsing UI components. Each component sits in a light bordered box with an intensity gauge on its top edge, and buttons below to like, view code, report or save it. Styled as tactile skeuomorphic hardware, like a UI component version of a speed test app." />
+<meta name="description" content="Open gallery of copy-ready UI components. Swipe, preview live, copy the code. HTML/CSS, React, Vue, Swift, Kotlin and more. Free (CC0)." />
+<meta name="keywords" content="Munari, UI components, copy-paste components, HTML CSS snippets, component gallery, open source, CC0" />
+<link rel="canonical" href="https://munari.skestudio.in/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Munari" />
+<meta property="og:title" content="Munari: open gallery of copy-ready UI components" />
+<meta property="og:description" content="Swipe, preview live, copy the code. HTML/CSS, React, Vue, Swift, Kotlin and more. Free (CC0)." />
+<meta property="og:url" content="https://munari.skestudio.in/" />
+<meta property="og:image" content="https://munari.skestudio.in/assets/social-preview.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Munari: open gallery of copy-ready UI components" />
+<meta name="twitter:description" content="Swipe, preview live, copy the code. Every component is CC0." />
+<meta name="twitter:image" content="https://munari.skestudio.in/assets/social-preview.png" />
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Munari","alternateName":"Munari UI component gallery","applicationCategory":"DeveloperApplication","operatingSystem":"Web, Android, Windows, macOS, Linux, iOS","description":"Open gallery of small, copy-ready UI components. Components are released under CC0 and the code under MIT.","url":"https://munari.skestudio.in/","codeRepository":"https://github.com/skestudios/Munari","license":"https://opensource.org/licenses/MIT","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Organization","name":"skestudios","url":"https://github.com/skestudios"}}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#f4f6f9" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -27,8 +39,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#f4f6f9;col
 .bw{font-size:24px;font-weight:700;letter-spacing:-1px}
 .pill{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:22px;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 4px 10px rgba(0,0,0,.08),inset 0 -1px 2px rgba(0,0,0,.06);font:500 13px 'Roboto Mono',monospace;color:var(--ink)}
 .led{width:8px;height:8px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#f4ffcc,#e5ff9a 55%,#8fb826);box-shadow:0 0 8px rgba(229,255,154,.95),0 0 0 1.5px rgba(0,0,0,.15)}
-.feed{flex:1;position:relative;overflow:hidden;touch-action:none}
-.track{transition:transform 380ms cubic-bezier(.22,1,.36,1)}
+.feed{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none}
+.track{position:relative;transition:transform 380ms cubic-bezier(.22,1,.36,1)}
 .slide{height:var(--h);padding:72px 20px 6px;display:flex;flex-direction:column}
 .stage{position:relative;flex:1;min-height:260px;max-height:420px;border:1.5px solid #cfd5de;border-radius:18px;background:#fff}
 .inner{height:100%;border-radius:16.5px;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:78px 20px 20px}
@@ -255,13 +267,55 @@ a.si:active,button.si:active{background:#d8e2e7}
 .dest{margin:0 0 4px;padding:12px 14px;border-radius:14px;background:#e9edf3;box-shadow:inset 0 3px 6px rgba(0,0,0,.14);font:500 12px/1.5 'Roboto Mono',monospace;word-break:break-all;user-select:text}
 .go[disabled]{opacity:.45;box-shadow:0 2px 0 #1b52b8;cursor:not-allowed}
 .sheet .lnk2{display:block;width:100%;margin-top:10px;padding:10px;border:0;background:none;font:700 14px 'Arimo',sans-serif;color:var(--muted);cursor:pointer}
+
+/* ===== header search, big interactive explorer, search screen, performance modes ===== */
+body[data-tab=browse] .pill,body[data-tab=explore] .pill{display:none}
+.hsr{display:none;flex:none;width:44px;height:44px;border-radius:50%;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 4px 10px rgba(0,0,0,.1),inset 0 -1px 2px rgba(0,0,0,.06);color:#111;align-items:center;justify-content:center;cursor:pointer}
+body[data-tab=explore] .hsr{display:flex}
+#grid{display:block;position:relative;padding-bottom:0;margin-bottom:12px;contain:layout paint}
+#grid .card{transition:none;will-change:transform;contain:layout paint}
+#grid .card{padding:10px;cursor:default}
+#grid .card:active{transform:none}
+#grid .pv{height:var(--pvh,min(54vh,360px));pointer-events:auto;border-radius:14px}
+#grid .pvi{width:100%;height:100%;padding:18px;transform:none;display:flex;flex-direction:column;justify-content:center}
+#grid .pv .uf,#grid .pv iframe{position:absolute;inset:0;width:100%;height:100%;transform:none;border:0;background:#fff;pointer-events:auto}
+#grid .cm{padding:12px 4px 2px}#grid .cn{font-size:17px}
+.open{flex:none;height:38px;padding:0 16px;border-radius:19px;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 3px 8px rgba(0,0,0,.1);font:600 13px 'Arimo',sans-serif;color:#111;cursor:pointer}
+.sov{position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;background:#f2f4f8;padding:max(12px,calc(env(safe-area-inset-top,0px) + 6px)) 16px 0}
+.sbar{display:flex;align-items:center;gap:10px}
+.sbar button{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 4px 10px rgba(0,0,0,.1);color:#111;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.sbar input{flex:1;min-width:0;height:46px;border:0;border-radius:23px;background:#e9edf3;box-shadow:inset 0 3px 6px rgba(0,0,0,.14),0 1px 0 #fff;padding:0 18px;font:400 16px 'Arimo',sans-serif;color:#111;outline:0}
+.sres{flex:1;overflow:auto;margin-top:12px;padding-bottom:20px}
+.srow{display:flex;align-items:center;width:100%;padding:14px 16px;margin-bottom:8px;border:1px solid #fff;border-radius:16px;background:linear-gradient(180deg,#fff,#f8f9fb);box-shadow:0 4px 12px rgba(0,0,0,.06);font-family:inherit;text-align:left;color:#111;cursor:pointer}
+.srow .t{display:block;font-weight:700;font-size:15px}.srow small{display:block;margin-top:2px;font:400 11px 'Roboto Mono',monospace;color:var(--muted)}
+[data-perf=low] *,[data-perf=low] *::before,[data-perf=low] *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation-duration:.001ms!important;animation-iteration-count:1!important}
+[data-perf=low] *:not(.track):not(.toast){transition-duration:.001ms!important}
+[data-perf=low] .card,[data-perf=low] .pill,[data-perf=low] .act,[data-perf=low] .cat,[data-perf=low] .open,[data-perf=low] .hsr,[data-perf=low] .srow,[data-perf=low] .sc{box-shadow:none!important;border:1px solid #dfe3ea!important}
+[data-perf=mid] .card,[data-perf=mid] .srow{box-shadow:0 2px 6px rgba(0,0,0,.06)!important}
+/* ===== component page (opened from Explorer, search, Saved, Profile) ===== */
+.det{display:none;position:fixed;top:0;bottom:82px;left:50%;transform:translateX(-50%);width:100%;max-width:390px;z-index:15;flex-direction:column;padding-top:max(12px,calc(env(safe-area-inset-top,0px) + 6px));background:radial-gradient(120% 50% at 50% 0,#fff 0,#f4f6f9 60%,#eaeef4 100%)}
+.det.on{display:flex}
+.dh{display:flex;align-items:center;gap:12px;padding:4px 20px 8px}
+.dt{min-width:0;flex:1}.dt b{display:block;font-size:18px;letter-spacing:-.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dt small{display:block;margin-top:1px;font:500 11px 'Roboto Mono',monospace;color:var(--muted)}
+.db{flex:1;min-height:0;overflow:auto;padding:6px 20px 28px;overscroll-behavior:contain}
+#det .pv{height:min(54vh,360px);pointer-events:auto;border-radius:14px;margin-bottom:16px}
+#det .pvi{width:100%;height:100%;padding:18px;transform:none;display:flex;flex-direction:column;justify-content:center}
+#det .pv .uf,#det .pv iframe{position:absolute;inset:0;width:100%;height:100%;transform:none;border:0;background:#fff;pointer-events:auto}
+.dsec{margin-top:24px}
+.dsh{display:flex;align-items:center;justify-content:space-between;margin:0 4px 10px;font-weight:700;font-size:18px;letter-spacing:-.5px}
+#det pre{max-height:none;margin:0}
+.ctabs{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding:2px 2px 8px;scrollbar-width:none}.ctabs::-webkit-scrollbar{display:none}
+#det .card{padding:10px;cursor:default;margin-bottom:18px;transition:none}#det .card:active{transform:none}
+#det .cm{padding:12px 4px 2px}#det .cn{font-size:17px}
+[data-perf=low] .det .card{box-shadow:none!important;border:1px solid #dfe3ea!important}
 </style>
 </head>
-<body>
+<body data-tab="browse">
 <main class="app" id="app">
   <header class="hdr">
     <div class="brand"><span class="bi"><svg viewBox="240 200 775 808" width="26" height="27" aria-hidden="true"><rect x="240" y="200" width="775" height="808" rx="200" fill="#000"/><g fill="#fff"><rect x="240" y="457" width="775" height="23"/><rect x="568" y="357" width="121" height="334" rx="6"/><rect x="614" y="690" width="26" height="88"/><rect x="415" y="777" width="424" height="69" rx="6"/></g></svg></span><span class="bw">Munari</span></div>
     <div class="pill"><span class="led"></span><span id="count">1 / 8</span></div>
+    <button class="hsr" id="hsr" aria-label="Search components"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
   </header>
   <section class="feed" id="feed"><div class="track" id="track"></div></section>
   <section class="list" id="list"></section>
@@ -370,15 +424,22 @@ function gauge(v,k){const a=ang(v),f=(a+129)/258,c='#b4d94a';let t='',nums='';
 for(let n=0;n<=50;n++){const d=(-129+n*5.16)*Math.PI/180,s=Math.sin(d),o=-Math.cos(d),m=n%10===0,r1=85,r2=m?78:82;t+=`<line x1="${(118+r1*s).toFixed(2)}" y1="${(118+r1*o).toFixed(2)}" x2="${(118+r2*s).toFixed(2)}" y2="${(118+r2*o).toFixed(2)}" stroke="${n/50<=f+1e-9?c:'#cdd3dc'}" stroke-width="${m?2:1.2}" stroke-linecap="round"/>`}
 nums=[['0',54,168],['10',41,114],['20',72,62],['40',118,45],['60',164,62],['80',194,114],['100',182,168]].map(([x,px,py])=>`<text x="${px}" y="${py}">${x}</text>`).join('');
 return `<div class="gauge-housing" style="--c:${c}"><div class="gauge-bezel"><div class="gauge-face"><svg class="gauge-svg" viewBox="0 0 236 236" aria-hidden="true"><defs><filter id="g${k}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="118" cy="118" r="102" fill="none" stroke="#dde2e9" stroke-width="1"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="#e1e5eb" stroke-width="6" stroke-linecap="round"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" filter="url(#g${k})" stroke-dasharray="428" stroke-dashoffset="${(428*(1-f)).toFixed(1)}"/><g>${t}</g><g font-family="Roboto Mono, monospace" font-size="9" fill="#8a919c" text-anchor="middle">${nums}</g></svg><div class="needle-assembly" style="transform:rotate(${a}deg)"><div class="needle-blade"></div></div><div class="needle-cap"></div><div class="gauge-readout"><div class="readout-mode">INTENSITY</div><div><span class="readout-value">${v}</span><span class="readout-unit">%</span></div></div><div class="gauge-glass"></div></div></div></div>`}
-function buildFeed(){track.innerHTML=C.map((c,k)=>`<div class="slide"><div class="stage"><div class="chip">${gauge(c.v,k)}</div><div class="inner k${['1','5','4','7','3','6','8','2'][k]==='1'?'':''}" style="background:none">${(c.custom||c.remote)?`<iframe class="uf" sandbox="${sbx(c)}" tabindex="-1" srcdoc="${esc(doc(c.html,c.css,c.js))}"></iframe>`:c.html}</div></div>
+/* Browse is windowed: only the slides next to the current one exist in the page, the rest are created on demand and dropped when far. */
+const SL=new Map();
+function slideHTML(k){const c=C[k];return `<div class="slide" data-sk="${k}" style="position:absolute;left:0;right:0;top:calc(var(--h)*${k})"><div class="stage"><div class="chip">${gauge(c.v,k)}</div><div class="inner" style="background:none">${(c.custom||c.remote)?`<div class="uf lzf" data-k="${k}"></div>`:c.html}</div></div>
 <div class="meta"><span class="nm">${c.n}</span><span class="lv">${c.cat} · ${word(c.v)}${c.lang&&c.lang!=='web'?' · '+esc(langLabel(c.lang)):''}</span></div>
 <div class="acts"><button class="act" data-act="like" data-k="${k}">${ico.like}<span>Like</span></button><button class="act" data-act="dl" data-k="${k}">${ico.dl}Download</button><button class="act" data-act="report" data-k="${k}">${ico.report}Report</button><button class="act" data-act="save" data-k="${k}">${ico.save}Save</button></div>
-<div class="hint">Swipe up for next</div></div>`).join('');
-/* give each component box its own light background */
-document.querySelectorAll('.inner').forEach(e=>{const c=e.firstElementChild;e.style.background=getComputedStyle(c).backgroundColor;e.style.backgroundImage=getComputedStyle(c).backgroundImage;c.style.background='none';});mkGS();restore()}
+<div class="hint">Swipe up for next</div></div>`}
+function bindSlide(el,k){const e=el.querySelector('.inner'),c=e&&e.firstElementChild;if(c){const cs=getComputedStyle(c);e.style.background=cs.backgroundColor;e.style.backgroundImage=cs.backgroundImage;c.style.background='none'}
+ const h=el.querySelector('.gauge-housing');if(h){GS[k]={h,n:h.querySelector('.needle-assembly'),a:h.querySelector('path[stroke-dasharray]'),t:[...h.querySelectorAll('svg line')],r:h.querySelector('.readout-value'),cur:C[k].v,raf:0};paint(k,k===i?C[k].v:0)}}
+function syncFeed(){const W=(PERF.near||1)+2,lo=Math.max(0,i-W),hi=Math.min(N-1,i+W);
+ for(const[k,el]of SL)if(k<lo||k>hi||k>=N){el.remove();SL.delete(k);if(GS[k])cancelAnimationFrame(GS[k].raf);delete GS[k]}
+ for(let k=lo;k<=hi;k++){if(SL.has(k))continue;const t=document.createElement('template');t.innerHTML=slideHTML(k);const el=t.content.firstElementChild;track.append(el);SL.set(k,el);bindSlide(el,k)}
+ restore()}
+function buildFeed(){SL.forEach(e=>e.remove());SL.clear();for(const k in GS)cancelAnimationFrame(GS[k].raf);GS={};place();syncFeed()}
 const H=()=>feed.clientHeight;
 function place(off=0){feed.style.setProperty('--h',H()+'px');track.style.transform=`translateY(${-i*H()+off}px)`}
-function upd(){$('#count').textContent=`${i+1} / ${N}`;place();settle()}
+function upd(){$('#count').textContent=`${i+1} / ${N}`;place();syncFeed();settle();mountNear();if(i>=N-6)loadMore()}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1800)}
 let sy=0,dy=0,down=false,drag=false,moved=false;
 feed.addEventListener('pointerdown',e=>{if(e.target.closest('input[type=range]'))return;down=true;drag=false;moved=false;sy=e.clientY;dy=0});
@@ -390,14 +451,19 @@ feed.addEventListener('click',e=>{if(moved){e.stopPropagation();e.preventDefault
 let wl=0;feed.addEventListener('wheel',e=>{const t=Date.now();if(t-wl<450||Math.abs(e.deltaY)<20)return;wl=t;go(i+(e.deltaY>0?1:-1))},{passive:true});
 document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA/.test(e.target.tagName)||tab!=='browse')return;if(e.key==='ArrowDown')go(i+1);if(e.key==='ArrowUp')go(i-1)});
 function go(k){i=Math.max(0,Math.min(N-1,k));upd()}
-addEventListener('resize',place);
+/* The keyboard resizes the screen: re-place the feed without animating, and never let focusing a field scroll the hidden feed (that showed the next component). */
+addEventListener('resize',()=>{track.style.transition='none';place();requestAnimationFrame(()=>{track.style.transition=''})});
+if(window.visualViewport)visualViewport.addEventListener('resize',()=>{track.style.transition='none';place();requestAnimationFrame(()=>{track.style.transition=''})});
+feed.addEventListener('scroll',()=>{if(feed.scrollTop||feed.scrollLeft){feed.scrollTop=0;feed.scrollLeft=0}},{passive:true});
+document.addEventListener('focusin',()=>{if(tab==='browse'){feed.scrollTop=0;feed.scrollLeft=0}});
 
 /* component behaviour */
-track.addEventListener('click',e=>{
+const demoClick=e=>{
  const s=e.target.closest('.k5 button');if(s){s.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===s));s.closest('.k5').querySelector('p').textContent='Showing '+s.textContent}
  const st=e.target.closest('.k6 span');if(st){const a=[...st.parentNode.children],n=a.indexOf(st);a.forEach((x,j)=>x.classList.toggle('on',j<=n))}
- const ch=e.target.closest('.k8 button');if(ch)ch.classList.toggle('on')});
-track.addEventListener('input',e=>{const o=e.target;if(o.closest('.k7')&&o.value&&o.nextElementSibling)o.nextElementSibling.focus()});
+ const ch=e.target.closest('.k8 button');if(ch)ch.classList.toggle('on')};
+const demoInput=e=>{const o=e.target;if(o.closest('.k7')&&o.value&&o.nextElementSibling)o.nextElementSibling.focus()};
+[track,list].forEach(el=>{el.addEventListener('click',demoClick);el.addEventListener('input',demoInput)});
 
 /* actions */
 /*zip:start*/
@@ -464,7 +530,11 @@ async function dl(c){
  }catch(e){codeFallback(c)}
 }
 function codeFallback(c){toast('Download not available here, showing the code');showCode(c)}
-function showCode(c){sheet(`<h3>${c.n}</h3><pre id="cd"></pre><button class="go" id="cp">Copy code</button>`);const full=(c.lang&&c.lang!=='web'&&c.files?c.files.map(f=>'/* ===== '+f.name+' ===== */\n'+f.code).join('\n\n')+'\n\n/* ===== preview ===== */\n':'')+c.code+(c.js?'\n\n/* script.js */\n'+c.js:'');$('#cd').textContent=full;$('#cp').onclick=async()=>{try{await navigator.clipboard.writeText(full);toast('Code copied')}catch(x){const r=document.createRange();r.selectNodeContents($('#cd'));getSelection().removeAllRanges();getSelection().addRange(r);toast('Press and hold to copy')}}}
+async function copyText(t){
+ try{await navigator.clipboard.writeText(t);return true}catch(e){}
+ try{const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px';document.body.append(a);a.focus();a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand('copy');a.remove();return ok}catch(e){return false}}
+const fullCode=c=>(c.lang&&c.lang!=='web'&&c.files?c.files.map(f=>'/* ===== '+f.name+' ===== */\n'+f.code).join('\n\n')+'\n\n/* ===== preview ===== */\n':'')+c.code+(c.js?'\n\n/* script.js */\n'+c.js:'');
+function showCode(c){sheet(`<h3>${c.n}</h3><pre id="cd"></pre><button class="go" id="cp">Copy code</button>`);const full=fullCode(c);$('#cd').textContent=full;$('#cp').onclick=async()=>{if(await copyText(full)){toast('Code copied');return}{const r=document.createRange();r.selectNodeContents($('#cd'));getSelection().removeAllRanges();getSelection().addRange(r);toast('Press and hold to copy')}}}
 function sheet(h){$('#sheet').innerHTML=h;$('#sheet').classList.add('on');$('#back').classList.add('on')}
 function close(){$('#sheet').classList.remove('on');$('#back').classList.remove('on')}
 $('#back').onclick=close;
@@ -477,25 +547,54 @@ document.addEventListener('click',e=>{
   if(a==='code')showCode(c);
   if(a==='report'){sheet(`<h3>Report ${c.n}</h3>${['Broken on mobile','Copied from another source','Hard to read or use','Something else'].map((t,j)=>`<div class="why${j?'':' on'}"><i></i>${t}</div>`).join('')}<button class="go" id="snd">Send report</button>`);
    document.querySelectorAll('.why').forEach(w=>w.onclick=()=>{document.querySelectorAll('.why').forEach(x=>x.classList.toggle('on',x===w))});$('#snd').onclick=()=>{close();toast('Report sent')}}}
- const t=e.target.closest('[data-tab]');if(t)setTab(t.dataset.tab);
- const g=e.target.closest('[data-go]');if(g){i=+g.dataset.go;setTab('browse')}});
-function setTabBase(t){tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+ const t=e.target.closest('.tab[data-tab]');if(t)setTab(t.dataset.tab);
+ const g=e.target.closest('[data-go]');if(g)openDet(+g.dataset.go)});
+function setTabBase(t){tab=t;document.body.dataset.tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
  const b=t==='browse';feed.style.display=b?'':'none';list.style.display=b?'none':'block';
  if(b){upd();return}
  if(t==='saved'){$('#count').textContent=`${saved.size} saved`;renderLibrary();return}
  const idx=t==='top'?[...C.keys()].sort((a,c)=>C[c].v-C[a].v):[...saved];
  $('#count').textContent=t==='top'?`${N} items`:`${idx.length} saved`;
  list.innerHTML=`<div class="h2">${t==='top'?'By intensity':'Saved'}</div>`+(idx.length?idx.map(k=>`<button class="row" data-go="${k}">${ring(C[k].v)}<span class="t">${C[k].n}<small>${C[k].cat} · ${word(C[k].v)}</small></span></button>`).join(''):`<div class="empty">Nothing saved yet.<br>Tap Save under a component to keep it here.</div>`)}
-let GS=[];function mkGS(){GS=[...document.querySelectorAll('.gauge-housing')].map((h,k)=>({h,n:h.querySelector('.needle-assembly'),a:h.querySelector('path[stroke-dasharray]'),t:[...h.querySelectorAll('svg line')],r:h.querySelector('.readout-value'),cur:C[k].v,raf:0}));GS.forEach((g,k)=>paint(k,0))}
-function paint(k,x){const g=GS[k],a=ang(x),f=(a+129)/258,c='#b4d94a';g.cur=x;g.n.style.transform=`rotate(${a}deg)`;g.a.style.stroke=c;g.a.style.strokeDashoffset=428*(1-f);g.t.forEach((l,n)=>l.setAttribute('stroke',n/50<=f+1e-9?c:'#cdd3dc'));g.r.textContent=Math.round(x)}
-function stop(k){cancelAnimationFrame(GS[k].raf)}
-function anim(k,to,d){stop(k);const g=GS[k],from=g.cur;if(matchMedia('(prefers-reduced-motion:reduce)').matches||S.me.calm){paint(k,to);return}const t0=performance.now();(function s(t){const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);paint(k,from+(to-from)*e);if(p<1)g.raf=requestAnimationFrame(s)})(t0)}
-function settle(){GS.forEach((g,k)=>anim(k,k===i?C[k].v:0,k===i?1100:450))}
+let GS={};/* gauges of the slides that exist right now, by component number */
+function paint(k,x){const g=GS[k];if(!g)return;const a=ang(x),f=(a+129)/258,c='#b4d94a';g.cur=x;g.n.style.transform=`rotate(${a}deg)`;g.a.style.stroke=c;g.a.style.strokeDashoffset=428*(1-f);g.t.forEach((l,n)=>l.setAttribute('stroke',n/50<=f+1e-9?c:'#cdd3dc'));g.r.textContent=Math.round(x)}
+function stop(k){if(GS[k])cancelAnimationFrame(GS[k].raf)}
+function anim(k,to,d){const g=GS[k];if(!g)return;stop(k);const from=g.cur;if(matchMedia('(prefers-reduced-motion:reduce)').matches||S.me.calm||PERF.tier==='low'){paint(k,to);return}const t0=performance.now();(function s(t){const p=Math.min(1,(t-t0)/d),e=1-Math.pow(1-p,3);paint(k,from+(to-from)*e);if(p<1)g.raf=requestAnimationFrame(s)})(t0)}
+function settle(){for(const k in GS)anim(+k,+k===i?C[+k].v:0,+k===i?1100:450)}
 
 /* ===== added: explorer, add, profile ===== */
+/* ===== performance: look at this device and do less work on weak ones =====
+   Reads RAM (deviceMemory), CPU cores, data-saver and reduced-motion, then measures real frame times for a moment.
+   Low: no blur or shadows, no UI animation, only the current component is live. Mid: lighter. High: everything. */
+const PERF=(()=>{
+ const n=navigator,mem=n.deviceMemory||0,cores=n.hardwareConcurrency||4,save=!!(n.connection&&n.connection.saveData),rm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+ let pts=0;if(mem&&mem<=2)pts+=2;else if(mem&&mem<=4)pts+=1;if(cores<=2)pts+=2;else if(cores<=4)pts+=1;if(save)pts+=2;if(rm)pts+=1;
+ let cached='';try{cached=localStorage.getItem('munari.perf')||''}catch(e){}
+ const auto=['low','mid','high'].includes(cached)?cached:(pts>=3?'low':pts>=1?'mid':'high');
+ return{mem,cores,save,rm,auto,tier:auto,margin:700,near:2,vbuf:1.4,vlive:.8,batch:4,idle:40};
+})();
+const TIERS={low:{margin:150,near:1,vbuf:.4,vlive:.05,batch:1,idle:180},mid:{margin:450,near:1,vbuf:.8,vlive:.3,batch:2,idle:110},high:{margin:900,near:2,vbuf:1.4,vlive:.8,batch:4,idle:40}};
+function applyPerf(){
+ const pick=S.me&&['low','mid','high'].includes(S.me.perf)?S.me.perf:PERF.auto;
+ PERF.tier=pick;Object.assign(PERF,TIERS[pick]);document.documentElement.dataset.perf=pick;
+}
+function benchPerf(){
+ if(S.me&&['low','mid','high'].includes(S.me.perf))return;
+ let n=0,t0=0,last=0,worst=0;
+ const f=t=>{if(!t0){t0=last=t}else{worst+=t-last>50?1:0;last=t}if(++n<50)return requestAnimationFrame(f);
+  const avg=(t-t0)/(n-1),slow=avg>28||worst>6;
+  if(slow&&PERF.auto!=='low'){PERF.auto=PERF.auto==='high'?'mid':'low';try{localStorage.setItem('munari.perf',PERF.auto)}catch(e){}applyPerf();mountNear();if(tab==='explore')vSync()}};
+ setTimeout(()=>requestAnimationFrame(f),1200);
+}
+/* Previews of custom/community components are iframes. Mount them only when near the screen and drop them when far. */
+function mountFrame(el){
+ const c=C[+el.dataset.k];if(!c||el.firstChild)return;
+ const f=document.createElement('iframe');f.className='uf';f.title=c.n;f.setAttribute('sandbox',sbx(c));f.srcdoc=doc(c.html,c.css,c.js);el.append(f)}
+function mountNear(){if(DET.on)return;document.querySelectorAll('.lzf').forEach(el=>{const d=Math.abs(+el.dataset.k-i);if(d<=PERF.near)mountFrame(el);else if(el.firstChild)el.replaceChildren()})}
 const esc=x=>String(x).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
 function clean(h){const d=new DOMParser().parseFromString(h,'text/html');
  d.querySelectorAll('script,iframe,object,embed,link,meta,base,style,frame,frameset,applet').forEach(n=>n.remove());
+ d.querySelectorAll('animate,set').forEach(n=>{if(!/^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i.test((n.getAttribute('attributeName')||'').trim()))n.remove()});
  d.body.querySelectorAll('*').forEach(n=>[...n.attributes].forEach(a=>{const v=a.value.trim().toLowerCase();
   if(/^on/i.test(a.name)||/javascript:/.test(v)||(/^(src|href|action|poster|srcset|formaction|xlink:href)$/i.test(a.name)&&!/^(#|data:image\/)/.test(v)))n.removeAttribute(a.name)}));
  return d.body.innerHTML}
@@ -555,23 +654,27 @@ function parseFiles(s) {
 const langOf=r=>{const l=LANG_IDS.includes(r.lang)?r.lang:'web',f=cleanFiles(l,parseFiles(r.files));return f===null?{lang:'web',files:[]}:{lang:l,files:f}};
 /*js:start*/
 const JS_MAX=6000;
-const JS_BAD = [
-  /\b(fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|importScripts|sendBeacon|eval|Function|require|localStorage|sessionStorage|indexedDB|caches|cookie|postMessage|srcdoc|insertAdjacentHTML|outerHTML|innerHTML|createContextualFragment|DOMParser|Proxy|Reflect|constructor|__proto__|__defineGetter__|__defineSetter__)\b/,
-  /\bimport\s*[(\s{*'"]|\bexport\s/,
-  /\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b/,
-  /\b(location|history|navigator)\s*[.=\[]/,
-  /\b(window|self|globalThis|this|top|parent|document)\s*\[/,
-  /\bopen\s*\(/,
-  /\bset(Timeout|Interval)\s*\(\s*['"`]/,
-  /\\(u|x)[0-9a-fA-F{]/,
-  /<\/?script|<!\-\-|-\->|<\/|\bjavascript:|\bdata:text/i,
+const JS_RULES = [
+  [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],
+  [/\b(localStorage|sessionStorage|indexedDB|caches|cookie)\b/, 'storage or cookies'],
+  [/\b(eval|Function|Proxy|Reflect)\b|\bset(Timeout|Interval)\s*\(\s*['"`]/, 'eval, Function or code in a string'],
+  [/\b(location|history|navigator)\s*[.=\[]|\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b|(?<![.\w])open\s*\(|\bpostMessage\b|\bsrcdoc\b/, 'navigation, popups or messaging with the page'],
+  [/\b(window|self|globalThis|document|top|parent)\s*\[|(\.|\[\s*['"`])\s*constructor\b|__proto__|__defineGetter__|__defineSetter__|\bcreateContextualFragment\b|\bdocument\s*\.\s*write/, 'a way to reach hidden browser features'],
+  [/\[\s*['"`]\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\s*['"`]\s*\]/, 'a way to reach hidden browser features', true],
+  [/\bimport\s*[(\s{*'"]|\bexport\s/, 'import or export'],
+  [/<\/script|<!\-\-/i, 'a closing script tag or an HTML comment opener'],
 ];
-function okJs(js) {
+// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.
+function jsProblem(js) {
   const j = String(js ?? '');
-  if (j.length > JS_MAX) return false;
-  const c = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
-  return !JS_BAD.some(r => r.test(c));
+  if (j.length > JS_MAX) return 'longer than ' + JS_MAX + ' characters';
+  const nc = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  const bare = nc.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;
+  if (/\\/.test(bare)) return 'escape sequences outside of text';
+  return '';
 }
+const okJs = js => jsProblem(js) === '';
 /*js:end*/
 const doc=(h,c,j)=>{j=j&&okJs(j)?j:'';return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';${j?" script-src 'unsafe-inline';":''} img-src data:"><style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}${c||''}</style>${clean(h||'')}${j?'<'+'script>'+j+'<'+'/script>':''}`};
 const sbx=c=>c&&c.js&&okJs(c.js)?'allow-scripts':'';
@@ -595,10 +698,12 @@ function addGate(){
  $('#rno').onclick=close;
  $('#rgo').onclick=()=>{if(!$('#rt').checked)return;window.open(SITE+path,'_blank','noopener');close()}}
 function setTab(t){
+ if(DET.on){const same=t===tab;closeDet();if(same&&t!=='add')return}
  if(t==='add'&&SITE_ON){addGate();return}
  $('#app').classList.toggle('prof',t==='profile');
+ if(t!=='browse')document.querySelectorAll('.lzf').forEach(e=>e.replaceChildren());/* nothing keeps running behind the tab you are on */
  if(!['explore','add','profile'].includes(t))return setTabBase(t);
- tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+ tab=t;document.body.dataset.tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
  feed.style.display='none';list.style.display='block';list.scrollTop=0;
  if(t==='explore'){$('#count').textContent=`${N} items`;renderExplore()}
  if(t==='add'){$('#count').textContent='new';renderAdd()}
@@ -606,14 +711,104 @@ function setTab(t){
 
 /* explorer */
 let eq='',ec='All';
-function pv(c){return (c.custom||c.remote)?`<div class="pv"><iframe sandbox="${sbx(c)}" tabindex="-1" srcdoc="${esc(doc(c.html,c.css,c.js))}"></iframe></div>`:`<div class="pv"><div class="pvi">${c.html}</div></div>`}
+const hit=(k,q)=>(ec==='All'||C[k].cat===ec)&&(!q||(C[k].n+' '+C[k].cat+' '+(C[k].lang&&C[k].lang!=='web'?langLabel(C[k].lang):'')).toLowerCase().includes(q));
+/* Explorer is windowed, the way Pinterest does it: the list has its full height, but only the cards on screen (plus a small buffer) exist in the page.
+   Cards that scroll far away are removed and new ones are created as you scroll. A live preview (iframe) is only started for cards that are on screen and
+   only once scrolling has paused, one or a few per frame, so a weak phone never has to start many at once. */
+const VX={idx:[],h:0,gap:18,els:new Map(),raf:0,tm:0,rz:0};
+function vCard(pos){const k=VX.idx[pos],c=C[k];
+ const t=document.createElement('template');
+ t.innerHTML=`<div class="card" data-k="${k}" style="position:absolute;left:0;right:0;top:0;transform:translateY(${pos*(VX.h+VX.gap)}px)">${(c.custom||c.remote)?`<div class="pv lz" data-k="${k}"></div>`:`<div class="pv"><div class="pvi">${c.html}</div></div>`}<div class="cm"><span class="cn">${esc(c.n)}</span><button class="open" data-go="${k}" aria-label="Open ${esc(c.n)}">Open</button></div></div>`;
+ return t.content.firstElementChild}
+function vNorm(el){el.querySelectorAll('.pv').forEach(p=>{const r=p.querySelector('.pvi>*');if(r){const c=getComputedStyle(r);p.style.background=c.backgroundColor;p.style.backgroundImage=c.backgroundImage;r.style.background='none'}})}
 function fillGrid(){const g=$('#grid');if(!g)return;const q=eq.trim().toLowerCase();
- const idx=[...C.keys()].filter(k=>(ec==='All'||C[k].cat===ec)&&(!q||(C[k].n+' '+C[k].cat+' '+(C[k].lang&&C[k].lang!=='web'?langLabel(C[k].lang):'')).toLowerCase().includes(q)));
- g.innerHTML=idx.length?idx.map(k=>`<div class="card" role="button" tabindex="0" data-go="${k}">${pv(C[k])}<div class="cm"><span><span class="cn">${esc(C[k].n)}</span><span class="cl">${esc(C[k].cat)} · ${word(C[k].v)}${C[k].lang&&C[k].lang!=='web'?' · '+esc(langLabel(C[k].lang)):''}</span></span><span class="ring sm" style="--v:${C[k].v};--c:${col(C[k].v)}"><b>${C[k].v}</b></span></div></div>`).join(''):`<div class="empty" style="grid-column:1/-1">No components match.<br>Try another word or category.</div>`;
- g.querySelectorAll('.pv').forEach(p=>{const r=p.querySelector('.pvi>*');if(r){const c=getComputedStyle(r);p.style.background=c.backgroundColor;p.style.backgroundImage=c.backgroundImage;r.style.background='none'}})}
+ VX.idx=[...C.keys()].filter(k=>hit(k,q));VX.els.forEach(e=>e.remove());VX.els.clear();VX.h=0;
+ if(!VX.idx.length){g.style.height='';g.innerHTML=`<div class="empty">No components match.<br>Try another word or category.</div>`;return}
+ g.innerHTML='';vMeasure(g);vSync()}
+function vMeasure(g){g.style.setProperty('--pvh',Math.round(Math.min(innerHeight*.54,360))+'px');
+ const t=vCard(0);t.style.visibility='hidden';g.append(t);VX.h=t.offsetHeight;t.remove();
+ g.style.height=Math.max(0,VX.idx.length*(VX.h+VX.gap)-VX.gap)+'px'}
+function vSync(){const g=$('#grid');if(!g||tab!=='explore'||!VX.idx.length||!VX.h)return;
+ const s=VX.h+VX.gap,n=VX.idx.length,vh=list.clientHeight,top=list.getBoundingClientRect().top-g.getBoundingClientRect().top,
+  lo=Math.max(0,Math.floor((top-PERF.vbuf*vh)/s)),hi=Math.min(n-1,Math.ceil((top+vh+PERF.vbuf*vh)/s));
+ for(const[pos,el]of VX.els)if(pos<lo||pos>hi){el.remove();VX.els.delete(pos)}
+ for(let pos=lo;pos<=hi;pos++){if(VX.els.has(pos))continue;const el=vCard(pos);g.append(el);vNorm(el);VX.els.set(pos,el)}
+ vLive(top,vh,s);
+ clearTimeout(VX.tm);VX.tm=setTimeout(vMount,PERF.idle);
+ if(hi>=n-3)loadMore()}
+/* which cards are close enough to the screen to be allowed a running preview */
+function vLive(top,vh,s){const a=top-PERF.vlive*vh,b=top+vh+PERF.vlive*vh;
+ VX.els.forEach((el,pos)=>{const on=pos*s+VX.h>=a&&pos*s<=b;el._live=on;if(!on){const z=el.querySelector('.lz');if(z&&z.firstChild)z.replaceChildren()}})}
+function vMount(){if(DET.on)return;const q=[...VX.els.values()].filter(e=>e._live).map(e=>e.querySelector('.lz')).filter(z=>z&&!z.firstChild);
+ const step=()=>{const b=q.splice(0,PERF.batch||1);b.forEach(z=>{if(z.isConnected&&z.parentNode._live!==false)mountFrame(z)});if(q.length)requestAnimationFrame(step)};step()}
+list.addEventListener('scroll',()=>{if(tab!=='explore'||VX.raf)return;VX.raf=requestAnimationFrame(()=>{VX.raf=0;vSync()})},{passive:true});
+addEventListener('resize',()=>{if(tab!=='explore')return;clearTimeout(VX.rz);VX.rz=setTimeout(()=>{const st=list.scrollTop,f=VX.h?st/(VX.h+VX.gap):0;fillGrid();list.scrollTop=Math.round(f*(VX.h+VX.gap))},120)});
+/* the list got longer (more components arrived): keep the cards that are on screen, just make the list taller */
+function vRefresh(){const g=$('#grid');if(!g||tab!=='explore')return;const q=eq.trim().toLowerCase();
+ VX.idx=[...C.keys()].filter(k=>hit(k,q));if(!VX.h){fillGrid();return}
+ g.style.height=Math.max(0,VX.idx.length*(VX.h+VX.gap)-VX.gap)+'px';vSync()}
 function renderExplore(){const cats=['All',...new Set(C.map(c=>c.cat))];
- list.innerHTML=`<div class="h2">Explorer</div><label class="srch">${svgI('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>')}<input id="q" placeholder="Search components" autocomplete="off" value="${esc(eq)}"></label><div class="cats">${cats.map(x=>`<button class="cat${x===ec?' on':''}" data-cat="${esc(x)}">${esc(x)}</button>`).join('')}</div><div class="grid" id="grid"></div>`;
- fillGrid();$('#q').oninput=e=>{eq=e.target.value;fillGrid()}}
+ list.innerHTML=`<div class="cats">${eq?`<button class="cat on" id="clrq">“${esc(eq.slice(0,18))}” ✕</button>`:''}${cats.map(x=>`<button class="cat${x===ec?' on':''}" data-cat="${esc(x)}">${esc(x)}</button>`).join('')}</div><div class="grid" id="grid"></div>`;
+ fillGrid();if($('#clrq'))$('#clrq').onclick=()=>{eq='';renderExplore()}}
+/* ===== component page: a separate page with the live component, the action row, its code and similar components ===== */
+const DET={on:false,stack:[],depth:0,el:null};
+function similarTo(k){const c=C[k];
+ return [...C.keys()].filter(j=>j!==k).map(j=>{const d=C[j];let sc=0;if(d.cat===c.cat)sc+=3;if((d.lang||'web')===(c.lang||'web'))sc+=1.5;sc+=1-Math.min(1,Math.abs((d.v||0)-(c.v||0))/100);return[sc,j]}).sort((a,b)=>b[0]-a[0]).slice(0,6).map(x=>x[1])}
+function openDet(k){
+ if(!C[k])return;
+ if(!DET.el){const d=document.createElement('div');d.id='det';d.className='det';document.body.append(d);DET.el=d;d.addEventListener('click',demoClick);d.addEventListener('input',demoInput)}
+ if(!DET.on){DET.on=true;/* stop the previews behind this page */document.querySelectorAll('.lzf,#grid .lz').forEach(e=>e.replaceChildren())}
+ DET.stack.push(k);DET.depth++;try{history.pushState({munariDet:1},'')}catch(e){}
+ renderDet(k)}
+/* The code on the component page, one tab per kind of code: HTML / CSS / JS for web components, one tab per source file for other languages. */
+function codeParts(c){const T=[],add=(n,t)=>{if(t&&String(t).trim())T.push({n,t:String(t).replace(/\s+$/,'')})};
+ if(c.lang&&c.lang!=='web'&&c.files&&c.files.length){
+  c.files.forEach(f=>add(f.name,f.code));
+  add('Preview',c.code+(c.js?'\n\n/* script.js */\n'+c.js:''));
+ }else if(typeof c.css==='string'||typeof c.js==='string'){
+  add('HTML',c.html);add('CSS',c.css);add('JS',c.js);
+ }else{/* built-in: the copy-ready text is the markup, a blank line, then the style */
+  const k=c.code.search(/\n\n(?=[^<\s])/);
+  if(k<0)add('HTML',c.code);else{add('HTML',c.code.slice(0,k));add('CSS',c.code.slice(k+2))}
+ }
+ return T.length?T:[{n:'Code',t:c.code}]}
+let dio=null;
+/* the similar cards start their preview only while they are on screen, and drop it when they scroll away */
+function detLazy(){if(dio){dio.disconnect();dio=null}const root=$('#dbody');if(!root)return;
+ dio=new IntersectionObserver(es=>es.forEach(en=>{if(en.isIntersecting)mountFrame(en.target);else if(en.target.firstChild)en.target.replaceChildren()}),{root,rootMargin:Math.round((PERF.vlive||.3)*400)+'px 0px'});
+ root.querySelectorAll('.sim .lz').forEach(z=>dio.observe(z))}
+function renderDet(k){const c=C[k],el=DET.el,sim=similarTo(k),parts=codeParts(c),lg=c.lang&&c.lang!=='web'?' · '+esc(langLabel(c.lang)):'';
+ el.innerHTML=`<div class="dh"><button class="ci" id="dback" aria-label="Back">${svgI('<path d="M19 12H5m6-6l-6 6 6 6"/>')}</button><div class="dt"><b>${esc(c.n)}</b><small>${esc(c.cat)} · ${word(c.v)}${lg}</small></div></div>
+<div class="db" id="dbody">${(c.custom||c.remote)?`<div class="pv lz dmain" data-k="${k}"></div>`:`<div class="pv"><div class="pvi">${c.html}</div></div>`}
+<div class="acts"><button class="act" data-act="like" data-k="${k}">${ico.like}<span>Like</span></button><button class="act" data-act="dl" data-k="${k}">${ico.dl}Download</button><button class="act" data-act="report" data-k="${k}">${ico.report}Report</button><button class="act" data-act="save" data-k="${k}">${ico.save}Save</button></div>
+<div class="dsec"><div class="dsh"><span>Code</span><button class="open" id="dcopy">Copy</button></div>${parts.length>1?`<div class="ctabs">${parts.map((p,n)=>`<button class="cat${n?'':' on'}" data-ct="${n}">${esc(p.n)}</button>`).join('')}</div>`:''}<pre id="dcode"></pre></div>
+${sim.length?`<div class="dsec sim"><div class="dsh"><span>Similar components</span></div>${sim.map(j=>{const d=C[j];return `<div class="card" data-k="${j}">${(d.custom||d.remote)?`<div class="pv lz" data-k="${j}"></div>`:`<div class="pv"><div class="pvi">${d.html}</div></div>`}<div class="cm"><span class="cn">${esc(d.n)}</span><button class="open" data-go="${j}" aria-label="Open ${esc(d.n)}">Open</button></div></div>`}).join('')}</div>`:''}</div>`;
+ DET.ct=0;const show=n=>{DET.ct=n;const pre=$('#dcode');pre.textContent=parts[n].t;pre.scrollLeft=0;el.querySelectorAll('[data-ct]').forEach(b=>b.classList.toggle('on',+b.dataset.ct===n))};
+ el.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>show(+b.dataset.ct));show(0);
+ vNorm(el);const z=el.querySelector('.dmain.lz');if(z)mountFrame(z);detLazy();
+ restore();
+ $('#dback').onclick=()=>history.back();
+ $('#dcopy').onclick=async()=>{const pt=parts[DET.ct];if(await copyText(pt.t)){toast(parts.length>1?pt.n+' copied':'Code copied');return}const r=document.createRange();r.selectNodeContents($('#dcode'));const g=getSelection();g.removeAllRanges();g.addRange(r);toast('Could not copy, press and hold the code')};
+ el.classList.add('on')}
+function closeDet(fromPop){if(!DET.on)return;DET.on=false;if(dio){dio.disconnect();dio=null};DET.stack=[];DET.el.classList.remove('on');DET.el.innerHTML='';
+ const d=DET.depth;DET.depth=0;if(!fromPop&&d){try{history.go(-d)}catch(e){}}
+ if(tab==='browse')mountNear();else if(tab==='explore')vSync()}
+addEventListener('popstate',()=>{if(!DET.on)return;DET.depth=Math.max(0,DET.depth-1);DET.stack.pop();if(DET.stack.length)renderDet(DET.stack[DET.stack.length-1]);else closeDet(true)});
+/* full-screen search: opened from the icon in the corner */
+function openSearch(){
+ if($('#sov'))return;
+ loadMore(true);
+ const o=document.createElement('div');o.className='sov';o.id='sov';
+ o.innerHTML=`<div class="sbar"><button id="sx" aria-label="Close search">${svgI('<path d="M19 12H5m6-6l-6 6 6 6"/>')}</button><input id="sqi" type="search" placeholder="Search components" autocomplete="off" value="${esc(eq)}"></div><div class="sres" id="sres2"></div>`;
+ document.body.append(o);
+ const inp=$('#sqi'),res=$('#sres2');
+ const draw=()=>{const q=inp.value.trim().toLowerCase();const ks=[...C.keys()].filter(k=>!q||(C[k].n+' '+C[k].cat+' '+(C[k].lang&&C[k].lang!=='web'?langLabel(C[k].lang):'')).toLowerCase().includes(q)).slice(0,80);
+  res.innerHTML=ks.length?ks.map(k=>`<button class="srow" data-go="${k}"><span class="t">${esc(C[k].n)}<small>${esc(C[k].cat)}${C[k].lang&&C[k].lang!=='web'?' · '+esc(langLabel(C[k].lang)):''}</small></span></button>`).join(''):`<div class="empty">No components match.<br>Try another word.</div>`};
+ const shut=()=>{eq=inp.value.trim();o.remove();if(tab==='explore'){ec='All';renderExplore();list.scrollTop=0}};
+ inp.oninput=draw;$('#sx').onclick=shut;res.addEventListener('click',e=>{if(e.target.closest('[data-go]')){eq='';o.remove()}});
+ inp.addEventListener('keydown',e=>{if(e.key==='Enter')shut()});
+ draw();setTimeout(()=>inp.focus(),60)}
+$('#hsr').onclick=openSearch;
 
 /* add */
 const ACATS=['Buttons','Controls','Forms','Input','Navigation','Feedback','Selection','Other'];
@@ -654,21 +849,32 @@ const SITE_ON=!/example\.com/.test(SITE);
 /* Weekly content: shards published to this repo's data/ folder (see scripts/export.mjs). Empty until REPO is set. */
 const BRANCH='main',MAX_REMOTE=2000;
 const DATA=/OWNER\/REPO/.test(REPO)?'':REPO.replace('https://github.com/','https://raw.githubusercontent.com/')+'/'+BRANCH+'/data/';
+/* Community components come in shards. Only the newest shard is fetched at start; the next ones are fetched when you get near the end of Browse or the Explorer list, or when you search. */
+const RM={m:null,next:0,busy:false,added:0,first:true};
 async function loadRemote(){
  if(!DATA)return;
  try{
   const m=await (await fetch(DATA+'manifest.json',{cache:'no-cache'})).json();
   if(m.min_app>1||!Array.isArray(m.shards))return;
-  const have=new Set(C.map(c=>c.id));let added=0;
-  /* newest shards first; the sha in the URL means a changed shard is re-fetched and an unchanged one comes from cache */
-  for(const sh of m.shards.slice().reverse()){
-   if(added>=MAX_REMOTE)break;
-   const t=await (await fetch(DATA+sh.file+'?v='+sh.sha256.slice(0,12))).text();
-   for(const l of t.split('\n')){if(!l||added>=MAX_REMOTE)continue;let r;try{r=JSON.parse(l)}catch(e){continue}
-    if(have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
-    C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}}
-  if(added){N=C.length;rehold();buildFeed();upd();toast(added+' new components')}
+  RM.m=m.shards.slice().reverse();RM.next=0;
+  await loadMore();
  }catch(e){/* offline or no data yet: keep what we have */}
+}
+async function loadMore(all){
+ if(!RM.m||RM.busy||RM.next>=RM.m.length||RM.added>=MAX_REMOTE)return;
+ RM.busy=true;let added=0;
+ try{
+  do{
+   const sh=RM.m[RM.next++];
+   const t=await (await fetch(DATA+sh.file+'?v='+sh.sha256.slice(0,12))).text();
+   const have=new Set(C.map(c=>c.id));
+   for(const l of t.split('\n')){if(!l||RM.added>=MAX_REMOTE)continue;let r;try{r=JSON.parse(l)}catch(e){continue}
+    if(have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;RM.added++;
+    C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
+  }while(all&&RM.next<RM.m.length&&RM.added<MAX_REMOTE);
+ }catch(e){/* offline: try again later */RM.next=Math.max(0,RM.next-1)}
+ RM.busy=false;
+ if(added){N=C.length;rehold();upd();if(RM.first){RM.first=false;toast(added+' new components')}if(tab==='explore'){$('#count').textContent=`${N} items`;vRefresh()}}
 }
 /* Community components: approved items from the website's API (CORS enabled), so the app and the site show the same gallery. */
 /* GitHub account: only when this page is served by the site itself, so the sign-in cookie never leaves the site. */
@@ -761,7 +967,7 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
   <div class="sl">You</div><div class="sc"><button class="si" data-sp="profile"><span class="av"><i>${esc((m.name||'?').trim().charAt(0)||'?')}</i></span><span class="tx"><b>${esc(m.name||'You')}</b><small>@${esc(handle)}${m.role?' · '+esc(m.role):''}</small></span>${CH}</button></div>
   <div id="sres">${items(sq.trim().toLowerCase())}</div><div style="height:16px"></div>`);
  else if(sp==='profile')h=shell('Profile',`<div class="bigav"><div class="av"><i>${esc((m.name||'?').trim().charAt(0)||'?')}</i></div><small>@${esc(handle)} · ${pct}% complete</small></div>${[['Name','pn','name',20,'Your name'],['Role','pr','role',40,'e.g. Frontend developer'],['Bio','pb','bio',120,'A line about you'],['Location','pl','loc',30,'City, Country'],['GitHub username','pg','gh',39,'octocat'],['Website','pw','web',80,'yourname.dev']].map(([l,id,k,mx,ph])=>`<label class="fld"><span>${l}</span><input class="in" id="${id}" maxlength="${mx}" placeholder="${ph}" value="${esc(m[k]||'')}" autocomplete="off"></label>`).join('')}<button class="go" id="ps">Save profile</button><div style="height:16px"></div>`);
- else if(sp==='look')h=shell('Appearance',`<div class="sc">${tg('hint','Swipe hint','Show "Swipe up for next" on the feed')}${tg('calm','Calm mode','Turn off animations and transitions')}</div>`);
+ else if(sp==='look')h=shell('Appearance',`<div class="sc">${tg('hint','Swipe hint','Show "Swipe up for next" on the feed')}${tg('calm','Calm mode','Turn off animations and transitions')}</div><div class="sl">Performance</div><div class="seg" id="pfseg">${[['auto','Auto'],['low','Low'],['mid','Medium'],['high','High']].map(([v,n])=>`<button data-pf="${v}" class="${(m.perf||'auto')===v?'on':''}">${n}</button>`).join('')}</div><p class="sp">This device: ${PERF.cores} CPU cores${PERF.mem?', about '+PERF.mem+' GB of memory':''}${PERF.save?', data saver on':''}. Running in <b>${PERF.tier}</b> mode${(m.perf||'auto')==='auto'?' (automatic)':''}. Low mode turns off blur, shadows and animations and keeps only the component you are looking at running.</p>`);
  else if(sp==='acct')h=ACC.me?shell('GitHub account',`<div class="sc"><div class="si"><span class="tx"><b>@${esc(ACC.me)}</b><small>Likes, saves and profile sync to this account. Components you add stay on this device.</small></span></div></div><div class="sc">${act('so','user','Sign out','This device only')}${act('soa','shield','Sign out everywhere','Every device and browser')}</div><div class="sl">Danger zone</div><div class="sc">${act('dac','trash','Delete account','Removes synced data and components you published')}</div>`):shell('GitHub account',`<p class="sp">Sign in with GitHub to publish under your GitHub name and to sync likes, saves and profile across devices. GitHub only confirms who you are. We never see your email or repositories.</p>${ACC.cfg?'<button class="go" id="sgn">Sign in with GitHub</button>':'<p class="sp">Sign-in is not set up on this site yet.</p>'}`);
  else if(sp==='priv')h=shell('Privacy',`<div class="sc"><div class="si"><span class="tx">${ACC.on?'<b>Local first</b><small>Your profile, likes, saves and components are stored in this browser. If you sign in with GitHub, likes, saves and profile are also stored on this site so they sync. Added components stay here until you publish them.</small>':'<b>Local only</b><small>Your profile, likes, saves and components are stored in this browser. Nothing is sent to a server.</small>'}</span></div><div class="si"><span class="tx"><b>Sandboxed code</b><small>Added components run in a sandbox. Scripts, links and outside images are removed.</small></span></div></div><div class="sl">Activity</div><div class="sc">${act('clr','trash','Clear likes and saves','Keeps your added components')}</div>`);
  else if(sp==='store')h=shell('Storage',`<div class="stats" style="margin-top:8px"><div class="stat"><b>${C.length}</b><span>Items</span></div><div class="stat"><b>${kb}</b><span>KB used</span></div><div class="stat"><b>${mine.length}</b><span>Yours</span></div></div><div class="sl">Danger zone</div><div class="sc">${act('rst','trash','Reset everything','Removes likes, saves, components and profile')}</div>`);
@@ -779,6 +985,7 @@ function renderProfile(){const st=list.scrollTop,m=S.me;
   Object.assign(m,{name:v('#pn')||'You',role:v('#pr'),bio:v('#pb'),loc:v('#pl'),gh:ghUser(g),web:webUrl(w)});persist();renderProfile();toast('Profile saved')};
  if($('#axt'))$('#axt').onclick=()=>{ax=!ax;renderProfile()};
  if($('#lall'))$('#lall').onclick=()=>{lall=!lall;renderProfile()};
+ $$('[data-pf]',b=>b.onclick=()=>{const v=b.dataset.pf;m.perf=v==='auto'?'':v;persist();applyPerf();mountNear();renderProfile();if(v==='auto')benchPerf()});
  if($('#gear'))$('#gear').onclick=()=>{bk='me';sp='';renderProfile();list.scrollTop=0};
  if($('#sgn'))$('#sgn').onclick=()=>{location.href=API+'/auth/github?next=home'};
  if($('#sgn2'))$('#sgn2').onclick=()=>{const u=API+'/auth/github?next=home';if(ACC.on)location.href=u;else{window.open(u,'_blank','noopener');toast('Opening GitHub sign-in in your browser')}};
@@ -852,7 +1059,7 @@ async function signOut(all){await jf('/auth/logout',{method:'POST',body:JSON.str
 function delAccount(){sheet(`<h3>Delete account?</h3><p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#555">This permanently deletes your synced data and every component you published on the site. Type <b>${esc(ACC.me)}</b> to confirm.</p><input class="in" id="dcf" autocomplete="off" placeholder="Your username"><button class="go" id="dgo">Delete account</button>`);
  $('#dgo').onclick=async()=>{const r=await jf('/api/me',{method:'DELETE',body:JSON.stringify({confirm:$('#dcf').value.trim()})}).catch(()=>null);
   if(r&&r.ok){try{localStorage.removeItem(revKey())}catch(e){}ACC.me=null;close();sp='';renderProfile();toast('Account deleted')}else toast('Could not delete. Check the username.')}}
-persist();buildFeed();upd();loadRemote();loadSite();account();
+applyPerf();persist();buildFeed();upd();loadRemote();loadSite();account();benchPerf();
 /* Offline support when served from the website over https (not in the Android/desktop wrappers). */
 if('serviceWorker' in navigator&&location.protocol==='https:'&&location.hostname!=='localhost')navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

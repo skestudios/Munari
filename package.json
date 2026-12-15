@@ -1,13 +1,22 @@
 {
   "name": "munari",
   "version": "1.3.0",
-  "description": "Open gallery of small, copy-ready UI components. Cloudflare Workers + D1, with web, Android, Windows, macOS and Linux apps.",
+  "description": "Open gallery of copy-ready UI components. Swipe, preview live, copy the code. HTML/CSS, React, Vue, Swift, Kotlin and more. Free (CC0).",
   "keywords": [
+    "munari",
     "ui-components",
-    "components",
+    "ui-library",
+    "component-library",
+    "component-gallery",
+    "copy-paste",
     "html",
     "css",
-    "gallery",
+    "react",
+    "vue",
+    "tailwindcss",
+    "swiftui",
+    "jetpack-compose",
+    "flutter",
     "cloudflare-workers",
     "d1",
     "pwa",
@@ -16,7 +25,7 @@
     "cc0",
     "open-source"
   ],
-  "homepage": "https://github.com/skestudios/Munari#readme",
+  "homepage": "https://munari.skestudio.in",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/skestudios/Munari.git"

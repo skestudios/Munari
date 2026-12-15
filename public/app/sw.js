@@ -1,8 +1,8 @@
 // Offline support for the installed web app. Network first, so updates show up
 // right away; the cache is only the fallback when the device is offline.
 // Cross-origin requests (GitHub data, fonts) are never touched.
-const V = 'munari-app-v2';
-const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const V = 'munari-app-v3';
+const SHELL = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-192.png', 'icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

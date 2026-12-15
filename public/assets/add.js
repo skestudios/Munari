@@ -1,4 +1,4 @@
-import { okCss, okJs, cleanFiles, LANGS, FILES, langLabel, doc, gauge } from './shared.js';
+import { okCss, okJs, jsProblem, cleanFiles, LANGS, FILES, langLabel, doc, gauge } from './shared.js';
 
 const $ = s => document.querySelector(s);
 const store = {
@@ -33,7 +33,7 @@ $('#cgo').onclick = async () => {
     location.reload();
   } catch (e) { msg.textContent = e.message; $('#cgo').disabled = false; }
 };
-const prev = () => { const j = okJs($('#js').value) ? $('#js').value : ''; $('#pv').setAttribute('sandbox', j ? 'allow-scripts' : ''); $('#pv').srcdoc = doc($('#html').value, $('#css').value, j); };
+const prev = () => { const why = jsProblem($('#js').value); $('#jsmsg').hidden = !why; $('#jsmsg').textContent = why ? 'This script will not run: it uses ' + why + '.' : ''; const j = why ? '' : $('#js').value; $('#pv').setAttribute('sandbox', j ? 'allow-scripts' : ''); $('#pv').srcdoc = doc($('#html').value, $('#css').value, j); };
 ['html', 'css', 'js'].forEach(i => $('#' + i).addEventListener('input', prev));
 
 // Source files for other languages: stored and shown as text, never run.
@@ -70,7 +70,7 @@ $('#go').onclick = async () => {
   if (!$('#license').checked) { msg.textContent = 'Please confirm you have the rights to upload this component.'; return; }
   if (!okCss($('#css').value)) { msg.textContent = 'That CSS uses something that is not allowed.'; return; }
   if (cleanFiles($('#lang').value, collectFiles()) === null) { msg.textContent = 'Check the source files: 1 to 6 files, a file type that matches the language (' + extHint() + '), up to 8,000 characters each, and no repeated names.'; return; }
-  if (!okJs($('#js').value)) { msg.textContent = 'That JavaScript uses something that is not allowed (network, storage, navigation, eval and similar).'; return; }
+  if (!okJs($('#js').value)) { msg.textContent = 'That JavaScript will not run: it uses ' + jsProblem($('#js').value) + '.'; return; }
   const token = signedIn ? '' : ($('#token').value.trim() || store.get('kit.tok.' + un));
   $('#go').disabled = true;
   try {

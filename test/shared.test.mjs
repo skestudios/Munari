@@ -80,3 +80,12 @@ test('build: the site home page is the app opened on Explorer', async () => {
   assert.match(home, /href="app\/manifest\.webmanifest"/);
   assert.match(home, /\/api\/components\?limit=100/);
 });
+
+test('cleanHtml keeps canvas and SVG animation, but not animation of links or handlers', () => {
+  assert.equal(cleanHtml('<canvas id="c" width="200" height="100"></canvas>'), '<canvas id="c" width="200" height="100"></canvas>');
+  const ok = cleanHtml('<svg viewBox="0 0 8 8"><circle r="2"><animate attributeName="r" values="2;4;2" dur="1s" repeatCount="indefinite"/></circle><animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="2s"/></svg>');
+  assert.match(ok, /<animate attributename="r" values="2;4;2" dur="1s" repeatcount="indefinite" \/>/);
+  assert.match(ok, /<animatetransform attributename="transform" type="rotate"/);
+  assert.doesNotMatch(cleanHtml('<svg><a><animate attributeName="href" to="javascript:alert(1)"/></a></svg>'), /attributename|javascript/);
+  assert.doesNotMatch(cleanHtml('<svg><set attributeName="onclick" to="alert(1)"/></svg>'), /attributename|onclick/);
+});

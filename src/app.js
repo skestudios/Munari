@@ -1,5 +1,5 @@
 // Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
-import { CATS, USER_RE, RESERVED, LIMITS, okCss, okJs, LANG_IDS, cleanFiles, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
+import { CATS, USER_RE, RESERVED, LIMITS, okCss, okJs, jsProblem, LANG_IDS, cleanFiles, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
 import { homePage, profilePage, addPage, adminPage, notFoundPage } from './pages.js';
 
 export const RATE = { postPerHour: 20, newUserPerDay: 5 };
@@ -69,7 +69,7 @@ async function createApi(req, u, store, now, env) {
   const css = str(b.css, LIMITS.css);
   if (!okCss(css)) return json({ error: 'That CSS uses something that is not allowed' }, 400);
   const js = str(b.js, LIMITS.js);
-  if (!okJs(js)) return json({ error: 'That JavaScript uses something that is not allowed (network, storage, navigation, eval and similar)' }, 400);
+  if (!okJs(js)) return json({ error: 'That JavaScript will not run: it uses ' + jsProblem(js) }, 400);
   const lang = LANG_IDS.includes(b.lang) ? b.lang : 'web';
   const files = cleanFiles(lang, b.files);
   if (files === null) return json({ error: lang === 'web' ? 'Source files are only for other languages' : 'Check the source files: 1 to 6 files, the right file type for the language, up to 8,000 characters each' }, 400);

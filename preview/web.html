@@ -1,0 +1,969 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Munari · web preview</title>
+<meta name="description" content="Browser preview of the Munari web app: a gallery of small UI components with profiles and an add-component form. Runs the real Worker code against an in-memory store saved in localStorage.">
+<style>:root{--bg:#f4f6f9;--fg:#1c2b30;--bar:#fff}@media(prefers-color-scheme:dark){:root{--bg:#10151a;--fg:#e6edf3;--bar:#1b222a}}
+html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:13px system-ui,sans-serif;padding-top:env(safe-area-inset-top,0)}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--bar);border-bottom:1px solid #8884}.bar code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{font:inherit;border:1px solid #8886;border-radius:8px;background:none;color:inherit;padding:4px 10px}iframe{flex:1;border:0;width:100%;background:#f4f6f9;padding-bottom:env(safe-area-inset-bottom,0)}</style></head><body>
+<div class="bar"><button id="home">Home</button><code id="u">/</code><button id="admin" title="Key: preview-admin-key-1234">Admin</button><button id="reset" title="Clear demo data">Reset</button></div>
+<iframe id="f" title="Munari web preview"></iframe>
+<script>
+// Shared by the Worker, the browser (public/assets/*.js) and the tests.
+// Plain ES module, no dependencies, no DOM access.
+
+const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];
+const USER_RE = /^[a-z0-9_-]{3,24}$/;
+const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
+const LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
+
+// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.
+const cleanQuery = x => String(x ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+
+// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.
+function cleanTags(x) {
+  const list = Array.isArray(x) ? x : String(x ?? '').split(',');
+  const out = [];
+  for (const t of list) {
+    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);
+    if (w && !out.includes(w)) out.push(w);
+    if (out.length >= LIMITS.tags) break;
+  }
+  return out.join(',');
+}
+
+// Same colour scale as the app's intensity ring: green (calm) to red (loud).
+const ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;
+const word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// ---------- CSS ----------
+// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.
+function okCss(css) {
+  const c = String(css ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/[\\<]/.test(c)) return false;
+  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\b)/i.test(c)) return false;
+  if (/expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|image-set\s*\(|element\s*\(|cross-fade\s*\(|\bsrc\s*\(/i.test(c)) return false;
+  if (/url\s*\(\s*['"]?(?!data:image\/|#)/i.test(c)) return false;
+  return true;
+}
+
+// ---------- Languages and source files ----------
+// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:
+// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.
+const LANGS = [
+  { id: 'web', label: 'HTML / CSS / JS', exts: [] },
+  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },
+  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },
+  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },
+  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },
+  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },
+  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },
+  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },
+  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },
+  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },
+  { id: 'xml', label: 'Android XML', exts: ['xml'] },
+  { id: 'python', label: 'Python', exts: ['py'] },
+  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },
+  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },
+];
+const LANG_IDS = LANGS.map(l => l.id);
+const langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;
+const FILES = { max: 6, code: 8000, total: 24000 };
+const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.
+function cleanFiles(lang, files) {
+  if (!LANG_IDS.includes(lang)) return null;
+  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);
+  if (list === null) return null;
+  if (lang === 'web') return list.length ? null : [];
+  const exts = LANGS.find(l => l.id === lang).exts;
+  if (list.length < 1 || list.length > FILES.max) return null;
+  const seen = new Set(); const out = []; let total = 0;
+  for (const f of list) {
+    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;
+    const name = f.name.trim(), code = f.code.replace(/\r\n?/g, '\n');
+    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;
+    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+    if (!exts.includes(ext)) return null;
+    if (seen.has(name.toLowerCase())) return null;
+    seen.add(name.toLowerCase());
+    if (!code.trim() || code.length > FILES.code || code.includes('\0')) return null;
+    total += code.length;
+    out.push({ name, code });
+  }
+  return total > FILES.total ? null : out;
+}
+function parseFiles(s) {
+  if (Array.isArray(s)) return s;
+  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+
+// ---------- JavaScript ----------
+// Scripts only ever run inside <iframe sandbox="allow-scripts"> (no same-origin) under a CSP with no network,
+// so this list is a quality gate and a first filter for the reviewer, not the security boundary.
+const JS_RULES = [
+  [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],
+  [/\b(localStorage|sessionStorage|indexedDB|caches|cookie)\b/, 'storage or cookies'],
+  [/\b(eval|Function|Proxy|Reflect)\b|\bset(Timeout|Interval)\s*\(\s*['"`]/, 'eval, Function or code in a string'],
+  [/\b(location|history|navigator)\s*[.=\[]|\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b|(?<![.\w])open\s*\(|\bpostMessage\b|\bsrcdoc\b/, 'navigation, popups or messaging with the page'],
+  [/\b(window|self|globalThis|document|top|parent)\s*\[|(\.|\[\s*['"`])\s*constructor\b|__proto__|__defineGetter__|__defineSetter__|\bcreateContextualFragment\b|\bdocument\s*\.\s*write/, 'a way to reach hidden browser features'],
+  [/\[\s*['"`]\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\s*['"`]\s*\]/, 'a way to reach hidden browser features', true],
+  [/\bimport\s*[(\s{*'"]|\bexport\s/, 'import or export'],
+  [/<\/script|<!\-\-/i, 'a closing script tag or an HTML comment opener'],
+];
+// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.
+function jsProblem(js) {
+  const j = String(js ?? '');
+  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';
+  const nc = j.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+  const bare = nc.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''");
+  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;
+  if (/\\/.test(bare)) return 'escape sequences outside of text';
+  return '';
+}
+const okJs = js => jsProblem(js) === '';
+
+// ---------- HTML ----------
+const HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));
+const SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));
+const VOID = new Set(['br', 'hr', 'img', 'input']);
+const ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));
+const SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));
+const ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;
+const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\b[\s\S]*?<\/\1\s*>/gi;
+const TAG_RE = /<\!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
+const ATTR_RE = /([^\s"'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+const text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');
+
+function cleanAttrs(raw) {
+  let out = '';
+  for (const m of raw.matchAll(ATTR_RE)) {
+    const k = m[1].toLowerCase();
+    const v = m[2] ?? m[3] ?? m[4] ?? '';
+    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);
+    if (k.startsWith('on')) ok = false;
+    else if (k === 'href') ok = /^#[\w-]*$/.test(v);
+    else if (k === 'src') ok = /^data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]/i.test(v);
+    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());
+    else if (k === 'style') ok = !v.includes('&') && okCss(v);
+    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);
+    if (!ok) continue;
+    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}="${v.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`;
+  }
+  return out;
+}
+
+// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.
+function cleanHtml(input) {
+  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');
+  let out = '', last = 0, m;
+  TAG_RE.lastIndex = 0;
+  while ((m = TAG_RE.exec(s))) {
+    out += text(s.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (m[0].startsWith('<\!--')) continue;
+    const closing = m[1] === '/', name = m[2].toLowerCase();
+    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;
+    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }
+    out += `<${name}${cleanAttrs(m[3])}${/\/\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;
+  }
+  return (out + text(s.slice(last))).trim();
+}
+
+// The document shown inside <iframe sandbox>. The CSP is the real protection.
+// Pass `j` only for an iframe that has sandbox="allow-scripts" (see sandboxFor). Without it no script is added or allowed.
+function doc(h, c, j) {
+  const css = okCss(c) ? String(c || '') : '';
+  const js = j && okJs(j) ? String(j) : '';
+  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; ' + (js ? 'script-src \'unsafe-inline\'; ' : '') + 'img-src data:; base-uri \'none\'; form-action \'none\'">' +
+    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '<\/script>' : '');
+}
+// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.
+const sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');
+
+// ---------- Gauge ----------
+// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it
+// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).
+// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.
+const GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];
+function gaugeAngle(v) {
+  const d = Math.max(0, Math.min(100, +v || 0)) * 5;
+  let j = 1;
+  while (j < 6 && d > GL[j]) j++;
+  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);
+}
+function gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {
+  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';
+  let ticks = '';
+  for (let n = 0; n <= 50; n++) {
+    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;
+    ticks += `<line x1="${(118 + 85 * s).toFixed(2)}" y1="${(118 + 85 * o).toFixed(2)}" x2="${(118 + r2 * s).toFixed(2)}" y2="${(118 + r2 * o).toFixed(2)}" stroke="${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}" stroke-width="${major ? 2 : 1.2}" stroke-linecap="round"/>`;
+  }
+  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x="${x}" y="${y}">${t}</text>`).join('');
+  const safeId = String(id).replace(/[^\w-]/g, '');
+  return `<div class="gauge-housing" style="--c:${c}"><div class="gauge-bezel"><div class="gauge-face"><svg class="gauge-svg" viewBox="0 0 236 236" aria-hidden="true"><defs><filter id="gf-${safeId}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><circle cx="118" cy="118" r="102" fill="none" stroke="#dde2e9" stroke-width="1"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="#e1e5eb" stroke-width="6" stroke-linecap="round"/><path d="M 43 179 A 94 94 0 1 1 193 179" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round" filter="url(#gf-${safeId})" stroke-dasharray="428" stroke-dashoffset="${(428 * (1 - f)).toFixed(1)}"/><g>${ticks}</g><g font-family="ui-monospace, Menlo, Consolas, monospace" font-size="9" fill="#8a919c" text-anchor="middle">${nums}</g></svg><div class="needle-assembly" style="transform:rotate(${a.toFixed(1)}deg)"><div class="needle-blade"></div></div><div class="needle-cap"></div><div class="gauge-readout"><div class="readout-mode">${esc(label)}</div><div><span class="readout-value">${v}</span><span class="readout-unit">${esc(unit)}</span></div></div><div class="gauge-glass"></div></div></div></div>`;
+}
+
+// ---------- Account sync ----------
+// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.
+const SYNC = { ids: 2000, bytes: 120000 };
+const SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;
+const GH_RE = /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i;
+function cleanSync(d) {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);
+  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, n) : '');
+  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};
+  const web = t(m.web, 80);
+  return {
+    liked: ids(d.liked), saved: ids(d.saved),
+    me: {
+      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),
+      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',
+      web: /[\s<>"'`\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,
+      hint: m.hint !== false, calm: m.calm === true,
+    },
+  };
+}
+
+// Small helpers shared by the request handler and the sign-in code.
+const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
+const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0); return d === 0; };
+const str = (x, n) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
+
+const json = (d, status = 200, extra = {}) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
+const html = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+
+// In-memory store with the same interface as d1store.js.
+// Used by the tests and by the browser preview (preview/web.html). Never deployed.
+
+function memStore(state = { users: {}, comps: [], rates: {}, sessions: {}, states: {}, data: {} }, onChange = () => {}) {
+  const done = v => { onChange(state); return v; };
+  for (const k of ['sessions', 'states', 'data']) state[k] = state[k] || {};
+  const norm = c => ({ reason: '', reviewed_at: 0, descr: '', tags: '', ...c });
+  const byNew = (a, b) => b.created_at - a.created_at || (a.id < b.id ? 1 : -1);
+  return {
+    state,
+    async list({ user, before, limit, status = 'approved', cat, q }) {
+      const needle = q ? q.toLowerCase() : '';
+      const hit = c => !needle || [c.name, c.tags, c.descr].some(s => String(s || '').toLowerCase().includes(needle));
+      return state.comps.map(norm).filter(c => (!user || c.username === user) && (!before || c.created_at < before) && (status === 'all' || c.status === status) && (!cat || c.cat === cat) && hit(c))
+        .sort(byNew).slice(0, limit);
+    },
+    async queue(limit) {
+      return state.comps.map(norm).filter(c => c.status === 'pending').sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1)).slice(0, limit);
+    },
+    async counts() {
+      const out = { pending: 0, approved: 0, rejected: 0 };
+      for (const c of state.comps) out[c.status] = (out[c.status] || 0) + 1;
+      return out;
+    },
+    async getUser(un) { return state.users[un] ? { ...state.users[un] } : null; },
+    // ---- GitHub accounts, sessions and synced data ----
+    async getUserByGithub(id) { const u = Object.values(state.users).find(x => x.github_id === id); return u ? { ...u } : null; },
+    async createGithubUser(u) {
+      if (state.users[u.username] || Object.values(state.users).some(x => x.github_id === u.github_id)) throw Object.assign(new Error('exists'), { code: 'EXISTS' });
+      state.users[u.username] = { username: u.username, name: '', role: '', bio: '', token_hash: '', created_at: u.created_at, github_id: u.github_id };
+      return done(true);
+    },
+    async claimLegacy({ from, to, github_id, token_hash }) {
+      const f = state.users[from], t = state.users[to];
+      if (!f || f.github_id !== github_id || f.token_hash !== '' || state.comps.some(c => c.username === from)) return false;
+      if (!t || t.github_id != null || !t.token_hash || t.token_hash !== token_hash) return false;
+      for (const h of Object.keys(state.sessions)) if (state.sessions[h].username === from) delete state.sessions[h];
+      delete state.data[from]; delete state.users[from];
+      t.github_id = github_id; t.token_hash = '';
+      return done(true);
+    },
+    async deleteUser(un) {
+      for (const h of Object.keys(state.sessions)) if (state.sessions[h].username === un) delete state.sessions[h];
+      delete state.data[un]; delete state.users[un];
+      state.comps = state.comps.filter(c => c.username !== un);
+      return done(true);
+    },
+    async putState(h, next, exp) { state.states[h] = { next, exp }; return done(); },
+    async takeState(h, now) { const r = state.states[h]; delete state.states[h]; return r && r.exp > now ? r.next : null; },
+    async addSession(h, username, exp, now, max) {
+      for (const k of Object.keys(state.sessions)) if (state.sessions[k].exp < now) delete state.sessions[k];
+      state.sessions[h] = { username, exp, created_at: now };
+      const mine = Object.entries(state.sessions).filter(([, v]) => v.username === username).sort((a, b) => b[1].created_at - a[1].created_at || (a[0] < b[0] ? -1 : 1));
+      for (const [k] of mine.slice(max)) delete state.sessions[k];
+      return done();
+    },
+    async getSession(h, now) { const s = state.sessions[h]; return s && s.exp > now && state.users[s.username] ? s.username : null; },
+    async delSession(h) { delete state.sessions[h]; return done(); },
+    async delUserSessions(un) { for (const h of Object.keys(state.sessions)) if (state.sessions[h].username === un) delete state.sessions[h]; return done(); },
+    async getData(un) { const r = state.data[un]; return r ? { rev: r.rev, data: JSON.parse(r.json) } : null; },
+    async putData(un, json, rev, now) {
+      const r = state.data[un];
+      if (rev === 0) { if (r) return 0; state.data[un] = { rev: 1, json, updated_at: now }; return done(1); }
+      if (!r || r.rev !== rev) return 0;
+      state.data[un] = { rev: rev + 1, json, updated_at: now };
+      return done(rev + 1);
+    },
+    async createUser(user, comp) {
+      if (state.users[user.username]) throw Object.assign(new Error('exists'), { code: 'EXISTS' });
+      state.users[user.username] = { ...user };
+      state.comps.push(norm(comp));
+      return done(true);
+    },
+    async addComponent(comp, profile, max, maxPending) {
+      const mine = state.comps.filter(c => c.username === comp.username);
+      if (mine.length >= max) return 'cap';
+      if (mine.filter(c => c.status === 'pending').length >= maxPending) return 'pending';
+      state.comps.push(norm(comp));
+      const u = state.users[comp.username];
+      for (const k of ['name', 'role', 'bio']) if (profile[k]) u[k] = profile[k];
+      return done('ok');
+    },
+    async getComponent(id) { const c = state.comps.find(x => x.id === id); return c ? norm(c) : null; },
+    async removeComponent(id) { state.comps = state.comps.filter(c => c.id !== id); return done(true); },
+    async setStatus(id, status, reason, now) {
+      const c = state.comps.find(x => x.id === id);
+      if (!c) return false;
+      Object.assign(c, { status, reason, reviewed_at: now });
+      return done(true);
+    },
+    async hasDuplicate(username, html, css, js = '', files = '') {
+      return state.comps.some(c => c.username === username && c.html === html && c.css === css && (c.js || '') === js && (c.files || '') === files && c.status !== 'rejected');
+    },
+    async exportApproved({ afterAt = 0, afterId = '', limit }) {
+      return state.comps.map(norm).filter(c => c.status === 'approved' && (c.reviewed_at > afterAt || (c.reviewed_at === afterAt && c.id > afterId)))
+        .sort((a, b) => a.reviewed_at - b.reviewed_at || (a.id < b.id ? -1 : 1)).slice(0, limit);
+    },
+    async lockedUntil(key, now) { const r = state.rates[key]; if (r && r.win > now) return r.win; delete state.rates[key]; return 0; },
+    async lock(key, until) { state.rates[key] = { win: until, n: 1 }; return done(); },
+    async hit(key, win) {
+      const r = state.rates[key];
+      state.rates[key] = r && r.win === win ? { win, n: r.n + 1 } : { win, n: 1 };
+      return done(state.rates[key].n);
+    },
+  };
+}
+
+// HTML templates. Pure functions: data in, string out.
+
+const LOGO = '<svg viewBox="240 200 775 808" width="26" height="27" aria-hidden="true"><rect x="240" y="200" width="775" height="808" rx="200" fill="#000"/><g fill="#fff"><rect x="240" y="457" width="775" height="23"/><rect x="568" y="357" width="121" height="334" rx="6"/><rect x="614" y="690" width="26" height="88"/><rect x="415" y="777" width="424" height="69" rx="6"/></g></svg>';
+const FAV = 'data:image/svg+xml,%3Csvg viewBox=%22240 200 775 808%22 width=%2264%22 height=%2264%22%3E%3Crect x=%22240%22 y=%22200%22 width=%22775%22 height=%22808%22 rx=%22200%22 fill=%22%23000%22/%3E%3Cg fill=%22%23fff%22%3E%3Crect x=%22240%22 y=%22457%22 width=%22775%22 height=%2223%22/%3E%3Crect x=%22568%22 y=%22357%22 width=%22121%22 height=%22334%22 rx=%226%22/%3E%3Crect x=%22614%22 y=%22690%22 width=%2226%22 height=%2288%22/%3E%3Crect x=%22415%22 y=%22777%22 width=%22424%22 height=%2269%22 rx=%226%22/%3E%3C/g%3E%3C/svg%3E';
+const CSS = `:root{--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--ink:#1c2b30;--muted:#778;--blue:linear-gradient(180deg,#5492ff,#3d7ff5 55%,#2b68d9)}
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:var(--ink);font:16px/1.5 Arimo,Arial,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}main{max-width:960px;margin:0 auto;padding:12px 20px 60px}
+.top{display:flex;align-items:center;justify-content:space-between;max-width:960px;margin:0 auto;padding:16px 20px}
+.brand{display:flex;align-items:center;gap:8px;font-size:26px;font-weight:700;letter-spacing:-1px}
+.bi{display:inline-block;line-height:0}
+nav{display:flex;align-items:center;gap:18px;font-size:16px}
+.btn{display:inline-block;white-space:nowrap;border:0;border-radius:24px;padding:12px 22px;background:var(--blue);color:#fff;font:700 16px Arimo,Arial,sans-serif;cursor:pointer;box-shadow:0 3px 0 #1b52b8,0 6px 10px rgba(45,108,224,.3),inset 0 1px 1px rgba(255,255,255,.5)}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #1b52b8}.btn:disabled{opacity:.6}
+.btn.ok{background:linear-gradient(180deg,#3fbf68,#27a24f 55%,#1d8a40);box-shadow:0 3px 0 #17622f,0 6px 10px rgba(30,140,70,.3),inset 0 1px 1px rgba(255,255,255,.4)}
+.btn.no{background:linear-gradient(180deg,#e2503f,#c0392b 55%,#a82f23);box-shadow:0 3px 0 #7d2118,0 6px 10px rgba(192,57,43,.3),inset 0 1px 1px rgba(255,255,255,.35)}
+h1{font-size:32px;letter-spacing:-1px;margin:8px 0}.hd{margin:2px 0;color:var(--muted);font:13px var(--mono)}.sh{font:700 17px Arimo,Arial,sans-serif;margin:20px 0 4px}#addfile{margin:4px 0 8px}.sf{display:grid;gap:8px;margin:0 0 16px;padding:12px;border-radius:18px;background:rgba(0,0,0,.03)}.sf textarea{min-height:140px}.js pre{max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-all;font:12px var(--mono);background:rgba(0,0,0,.05);padding:8px;border-radius:10px;margin:6px 0}
+.demo{margin:0 0 20px;padding:14px 18px;border-radius:22px;background:#fff1c6;color:#6b4e00}
+.panel{padding:34px 22px 26px;margin:0 0 22px;border-radius:40px;background:#fff;border:1px solid #fff;box-shadow:0 18px 40px rgba(0,0,0,.07),0 2px 6px rgba(0,0,0,.04);text-align:center}
+.panel h1{font-size:36px;letter-spacing:-1.4px;margin:0 0 18px}.panel p{margin:6px 0}
+.panel.left{text-align:left}
+.gw{width:286px;max-width:100%;margin:0 auto}
+.cap{margin:16px 0 0;font:17px var(--mono);color:#26343a}
+.stats{display:flex;justify-content:space-around;gap:8px;margin:22px 4px 0;padding-top:22px;border-top:1px solid #e3e8ef}
+.stats b{display:block;font:500 32px/1.1 var(--mono);color:#1c2b30}.stats span{font:13px var(--mono);letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+.gauge-housing{position:relative;width:286px;height:286px;border-radius:50%;padding:15px;background:conic-gradient(from 210deg,#d7dce3 0deg,#fff 45deg,#c4cbd5 110deg,#eef1f5 180deg,#b8c0cc 250deg,#fff 315deg,#d7dce3 360deg);box-shadow:0 26px 48px rgba(0,0,0,.18),0 10px 18px rgba(0,0,0,.12),0 2px 4px rgba(0,0,0,.08),inset 0 2px 3px rgba(255,255,255,.95),inset 0 -3px 6px rgba(0,0,0,.22)}
+.gauge-bezel{position:relative;width:100%;height:100%;border-radius:50%;padding:10px;background:linear-gradient(160deg,#fbfcfe 0%,#dfe4eb 45%,#c3cad4 100%);box-shadow:inset 0 3px 6px rgba(0,0,0,.28),inset 0 -2px 4px rgba(255,255,255,.9),0 1px 1px rgba(255,255,255,.7)}
+.gauge-face{position:relative;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 50% 42%,#fff 0%,#f4f6f9 58%,#e5e9ef 100%);box-shadow:inset 0 10px 24px rgba(0,0,0,.16),inset 0 -4px 10px rgba(255,255,255,.9);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.gauge-glass{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:radial-gradient(120% 70% at 50% 4%,rgba(255,255,255,.75) 0%,rgba(255,255,255,.2) 42%,rgba(255,255,255,0) 56%),linear-gradient(180deg,rgba(255,255,255,.4) 0%,rgba(255,255,255,0) 35%);box-shadow:inset 0 1px 2px rgba(255,255,255,.9);z-index:6}
+.gauge-svg{position:absolute;inset:0;width:100%;height:100%;z-index:2}.needle-assembly{position:absolute;inset:0;z-index:4;pointer-events:none}
+.needle-blade{position:absolute;left:50%;bottom:50%;width:5px;height:86px;margin-left:-2.5px;border-radius:3px 3px 1px 1px;background:linear-gradient(90deg,#fff 0%,#e5ff9a 45%,#a8cc44 100%);box-shadow:0 0 0 1px rgba(120,150,30,.4),0 0 12px rgba(180,217,74,.6),4px 6px 8px rgba(0,0,0,.35);transform-origin:bottom center}
+.needle-cap{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff 0%,#cfd5de 48%,#8d95a3 100%);box-shadow:0 5px 10px rgba(0,0,0,.35),inset 0 1px 2px #fff,inset 0 -2px 3px rgba(0,0,0,.3);z-index:5}
+.needle-cap::after{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff 0%,#e5ff9a 70%,#8fb826 100%);box-shadow:0 0 6px rgba(180,217,74,.8)}
+.gauge-readout{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:5;text-align:center;padding:6px 14px 7px;border-radius:10px;background:linear-gradient(180deg,#e2e6ec 0%,#f6f8fb 100%);box-shadow:inset 0 2px 5px rgba(0,0,0,.2),0 1px 0 #fff;min-width:122px}
+.readout-mode{font:700 9px Arimo,Arial,sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:var(--c);filter:brightness(.8);margin-bottom:1px;white-space:nowrap}
+.readout-value{font:500 26px/1.05 var(--mono);color:#111;letter-spacing:-.5px;font-variant-numeric:tabular-nums}.readout-unit{font:400 11px var(--mono);color:#777;margin-left:2px}
+.pills{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 22px}
+.pill{height:48px;padding:0 24px;border-radius:24px;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 3px 0 #cdd3dd,0 6px 10px rgba(0,0,0,.06);font:700 17px Arimo,Arial,sans-serif;color:var(--ink);cursor:pointer}
+.pill small{font:400 14px var(--mono);color:var(--muted);margin-left:8px}
+.pill.on{background:var(--blue);color:#fff;border-color:transparent;box-shadow:0 3px 0 #1b52b8,0 6px 10px rgba(45,108,224,.25)}.pill.on small{color:#d6e5ff}
+.av{width:96px;height:96px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;font:700 36px var(--mono);text-transform:uppercase;background:radial-gradient(circle at 50% 42%,#fff,#e5e9ef);box-shadow:inset 0 0 0 5px #dfe4eb,0 8px 16px rgba(0,0,0,.12)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:20px}
+.card{background:#fff;border:1px solid #fff;border-radius:34px;padding:18px;box-shadow:0 14px 30px rgba(0,0,0,.06),0 2px 4px rgba(0,0,0,.03)}
+.pv{border:2px solid #cfd5de;border-radius:26px;overflow:hidden;background:#fff}.pv iframe{display:block;width:100%;height:230px;border:0}
+.cm{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 6px 2px}.cm b{font-size:21px;letter-spacing:-.4px}.cm small{display:block;color:var(--muted);font:13px var(--mono)}
+.ring{flex:none;min-width:44px;height:44px;padding:0 8px;display:grid;place-items:center;border-radius:22px;background:#e8eef1;font:500 15px var(--mono)}
+.by{display:inline-block;margin:8px 6px 2px;color:#1b6877;font-size:16px;font-weight:700}.lnkbtn{background:none;border:0;padding:0;color:#1b6877;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline}
+.empty{padding:50px 10px;text-align:center;color:var(--muted)}
+.form{max-width:640px;margin:0 auto}label{display:block;margin:0 0 14px;font:600 11px var(--mono);letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+label>span{display:block;margin:0 4px 6px}
+input,select,textarea{width:100%;padding:13px 16px;border:0;border-radius:16px;background:#e9edf3;box-shadow:inset 0 3px 6px rgba(0,0,0,.12),0 1px 0 #fff;font:16px Arimo,Arial,sans-serif;color:#111;outline:0}
+input:focus,select:focus,textarea:focus{box-shadow:inset 0 3px 6px rgba(0,0,0,.12),0 0 0 3px rgba(61,127,245,.35)}
+textarea{min-height:120px;font:13px/1.5 var(--mono);resize:vertical}
+.live{height:190px;margin:0 0 14px;border:2px solid #cfd5de;border-radius:24px;background:#fff;overflow:hidden}.live iframe{width:100%;height:100%;border:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.msg{min-height:22px;margin:0 0 10px;font-size:14px;color:#c0392b}
+@media(max-width:520px){.top{gap:10px;padding:14px 16px}.brand{font-size:22px}nav{gap:12px;font-size:15px}nav .btn{padding:10px 16px;font-size:15px}.row{grid-template-columns:1fr}.panel{padding:28px 16px 22px;border-radius:34px}}
+.del{margin:6px 4px 2px;border:0;background:none;color:#c0392b;font:700 16px Arimo,Arial,sans-serif;cursor:pointer;float:right}
+.acts{display:flex;align-items:center;gap:12px;margin-top:14px}.acts .btn{padding:10px 24px}.acts .del{float:none;margin:0 6px 0 auto}
+.tok{background:#fff;border:1px solid #e3e8ef;border-radius:22px;padding:16px;margin:0 0 14px;word-break:break-all}.tok code{display:block;margin:8px 0;font:13px var(--mono);user-select:all}
+.more{display:block;text-align:center;margin:24px 0 0}
+.chk{text-transform:none;font:14px Arimo,Arial,sans-serif;letter-spacing:0}.chk input{width:auto;display:inline;box-shadow:none}
+.pend{display:inline-block;margin:8px 4px 0;padding:2px 10px;border-radius:12px;background:#fff3cd;color:#7a5b00;font:700 11px var(--mono)}.pend.rej{background:#fde2e0;color:#a02a1f}
+.adm .card input{margin-top:14px}
+a.pill{display:inline-flex;align-items:center;text-decoration:none;height:40px;padding:0 18px;font-size:15px}
+.sr{width:100%;margin:0 0 22px}
+.code{margin:10px 4px 0;font:14px Arimo,Arial,sans-serif}.code summary{cursor:pointer;font-weight:700;color:var(--blue)}
+.code pre{clear:both;margin:8px 0 0;padding:12px;max-height:220px;overflow:auto;background:#fff;border:1px solid #e3e8ef;border-radius:14px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word}
+.cp{float:right;border:0;background:none;color:var(--blue);font:700 14px Arimo,Arial,sans-serif;cursor:pointer}
+/* Explorer: same look as the app's Explorer tab */
+.xh{font-size:22px;font-weight:700;letter-spacing:-.8px;margin:6px 4px 12px}
+.srch{display:flex;align-items:center;gap:10px;height:46px;padding:0 14px;border-radius:23px;background:#e9edf3;box-shadow:inset 0 3px 6px rgba(0,0,0,.14),0 1px 0 #fff;color:var(--muted)}
+.srch input{flex:1;min-width:0;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;font:400 15px Arimo,Arial,sans-serif;color:#111}.srch input:focus{box-shadow:none}
+.cats{display:flex;gap:8px;overflow-x:auto;padding:12px 2px 16px;scrollbar-width:none}.cats::-webkit-scrollbar{display:none}
+.cat{flex:none;display:inline-flex;align-items:center;height:34px;padding:0 14px;border-radius:17px;border:1px solid #fff;background:linear-gradient(180deg,#fff,#eef1f6);box-shadow:0 3px 0 #cdd3dd,0 6px 10px rgba(0,0,0,.06);font:500 12px Arimo,Arial,sans-serif;color:var(--ink);cursor:pointer}
+.cat.on{background:linear-gradient(180deg,#5492ff,#3d7ff5 55%,#2b68d9);color:#fff;border-color:transparent;box-shadow:0 3px 0 #1b52b8,0 6px 10px rgba(45,108,224,.25)}
+.xgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+@media(max-width:420px){.xgrid{grid-template-columns:1fr 1fr}}
+.xc{display:block;min-width:0;padding:8px;border:1px solid #fff;border-radius:18px;background:linear-gradient(180deg,#fff,#f8f9fb);box-shadow:0 8px 20px rgba(0,0,0,.07),0 2px 4px rgba(0,0,0,.05);color:var(--ink);cursor:pointer;transition:transform 110ms}
+.xc:active{transform:translateY(2px)}.xc:focus-visible{outline:3px solid rgba(61,127,245,.45)}
+.xpv{position:relative;height:118px;overflow:hidden;border:1.5px solid #cfd5de;border-radius:12px;background:#fff;pointer-events:none}
+.xpv iframe{display:block;width:200%;height:236px;border:0;transform:scale(.5);transform-origin:0 0}
+.xm{display:flex;align-items:center;gap:8px;padding:9px 2px 2px}.xm>span:first-child{flex:1;min-width:0}
+.xn{display:block;font-weight:700;font-size:14px;letter-spacing:-.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xl{display:block;font:400 10px var(--mono);color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xr{position:relative;flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--v)*1%),#e3e7ee 0)}
+.xr::before{content:"";position:absolute;inset:4px;border-radius:50%;background:#fff;box-shadow:inset 0 1px 3px rgba(0,0,0,.18)}
+.xr b{position:relative;font:500 10px var(--mono);letter-spacing:-.5px}
+.back{position:fixed;inset:0;background:rgba(0,0,0,.28);opacity:0;pointer-events:none;transition:opacity .25s;z-index:30}.back.on{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:50%;bottom:0;width:100%;max-width:440px;max-height:94vh;overflow:auto;visibility:hidden;transform:translate(-50%,105%);transition:transform .32s cubic-bezier(.22,1,.36,1),visibility 0s .32s;z-index:40;background:linear-gradient(180deg,#fff,#eef1f6);border-radius:24px 24px 0 0;padding:18px 20px calc(22px + env(safe-area-inset-bottom,0px));box-shadow:0 -10px 30px rgba(0,0,0,.18)}
+.sheet.on{visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+.xsh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 4px}.xsh b{font-size:18px;font-weight:700;letter-spacing:-.5px}.xsh small{display:block;font:500 11px var(--mono);color:var(--muted)}
+.xcl{flex:none;border:0;background:none;color:var(--muted);font:700 14px Arimo,Arial,sans-serif;cursor:pointer}
+.stage{position:relative;margin:74px 0 18px;border:1.5px solid #cfd5de;border-radius:18px;background:#fff}
+.chip{position:absolute;top:-66px;left:50%;width:132px;height:132px;margin-left:-66px;z-index:3;pointer-events:none}
+.chip .gauge-housing{position:absolute;left:0;top:0;transform-origin:0 0;transform:scale(.4615)}
+.stage .inner{height:330px;padding-top:70px;border-radius:16.5px;overflow:hidden}.stage .inner iframe{display:block;width:100%;height:100%;border:0}
+.xa{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.xb{display:flex;align-items:center;justify-content:center;height:52px;border:1px solid #fff;border-radius:16px;background:linear-gradient(180deg,#fff,#eef1f6);color:var(--ink);font:500 12px Arimo,Arial,sans-serif;cursor:pointer;box-shadow:0 4px 0 #cdd3dd,0 8px 14px rgba(0,0,0,.08),inset 0 1px 0 #fff}
+.xb:active{transform:translateY(3px);box-shadow:0 1px 0 #cdd3dd,inset 0 2px 4px rgba(0,0,0,.1)}
+.sheet pre{margin:16px 0 0;padding:12px;max-height:200px;overflow:auto;background:#fff;border:1px solid #e3e8ef;border-radius:14px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word}
+[hidden]{display:none!important}`;
+
+const shell = (title, body, scripts = []) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Munari</title><link rel="icon" href="${FAV}"><style>${CSS}</style></head><body>` +
+  `<header class="top"><a class="brand" href="/"><span class="bi">${LOGO}</span>Munari</a><nav><a href="/">Browse</a><a class="btn" href="/add-component">Add component</a></nav></header><main>${body}</main>` +
+  scripts.map(s => `<script type="module" src="/assets/${s}.js"><\/script>`).join('') + '</body></html>';
+
+// Plain-text source shown under each card; the browser script copies it. It is escaped, never executed.
+const code = c => `<details class="code"><summary>View code</summary><button class="cp" type="button">Copy</button><pre>${esc((c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html + (c.js ? `\n<script>\n${c.js}\n<\/script>` : ''))}</pre></details>`;
+
+const card = c => `<article class="card" data-id="${esc(c.id)}"><div class="pv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
+<div class="cm"><div><b>${esc(c.name)}</b><small>${esc(c.cat)} · ${word(c.v)}</small></div><span class="ring">${Number(c.v) || 0}</span></div>${code(c)}
+<a class="by" href="/profile/user/${esc(c.username)}">@${esc(c.username)}</a></article>`;
+
+const fmt = t => new Date(t).toLocaleDateString('en', { month: 'short', year: 'numeric' });
+
+// Hero card used on every page: title, the dial, a caption and a row of three figures.
+const avg = rows => (rows.length ? Math.round(rows.reduce((a, c) => a + (Number(c.v) || 0), 0) / rows.length) : 0);
+const stat = (n, label, id = '') => `<div><b${id ? ` id="${id}"` : ''}>${esc(n)}</b><span>${esc(label)}</span></div>`;
+const panel = (head, value, label, caption, stats, { capId = '', gwId = '' } = {}) =>
+  `<section class="panel">${head}<div class="gw"${gwId ? ` id="${gwId}"` : ''}>${gauge(value, 'hero', label)}</div><p class="cap"${capId ? ` id="${capId}"` : ''}>${esc(caption)}</p><div class="stats">${stats.join('')}</div></section>`;
+
+// Link to the browse page with the given filters (values are URL-encoded, then HTML-escaped for the attribute).
+const browseUrl = ({ cat, q, before } = {}) => {
+  const p = new URLSearchParams();
+  if (cat) p.set('cat', cat);
+  if (q) p.set('q', q);
+  if (before) p.set('before', before);
+  const s = p.toString();
+  return esc('/' + (s ? '?' + s : ''));
+};
+
+// What View code / Copy code shows: the source files first (other languages), then the HTML/CSS/JS preview.
+const sourceText = c => {
+  const preview = (c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html + (c.js ? `\n<script>\n${c.js}\n<\/script>` : '');
+  const files = c.lang && c.lang !== 'web' ? parseFiles(c.files) : [];
+  return files.length ? files.map(f => `/* ===== ${f.name} ===== */\n${f.code}`).join('\n\n') + '\n\n/* ===== preview (HTML/CSS/JS) ===== */\n' + preview : preview;
+};
+
+// Explorer card: compact, like the app's grid. Tapping it opens the sheet (browse.js reads the data-* values and the hidden source).
+const xcard = c => `<div class="xc" role="button" tabindex="0" data-user="${esc(c.username)}" data-v="${Number(c.v) || 0}" data-lang="${esc(c.lang || 'web')}" data-t="${esc(`${c.name} ${c.cat} ${langLabel(c.lang)} ${c.tags || ''} ${c.descr || ''}`.toLowerCase())}"><div class="xpv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" tabindex="-1" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
+<div class="xm"><span><span class="xn">${esc(c.name)}</span><span class="xl">${esc(c.cat)} · ${word(c.v)}${c.lang && c.lang !== 'web' ? ' · ' + esc(langLabel(c.lang)) : ''}</span></span><span class="xr" style="--v:${Number(c.v) || 0};--c:${ringColor(c.v)}"><b>${Number(c.v) || 0}</b></span></div>
+<pre class="src" hidden>${esc(sourceText(c))}</pre></div>`;
+
+// The sheet is empty markup that browse.js fills in; the buttons are static so the page works without a round trip.
+const SHEET = `<div class="back" id="back"></div><div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Component" aria-hidden="true"><div class="xsh"><div><b id="sn"></b><small id="sl"></small></div><button class="xcl" id="sx" type="button">Close</button></div>
+<div class="stage"><div class="chip" id="sg"></div><div class="inner"><iframe id="sf" sandbox tabindex="-1" title="Component preview"></iframe></div></div>
+<div class="xa"><button class="xb" id="sc" type="button">View code</button><button class="xb" id="scp" type="button">Copy code</button><a class="xb" id="su" href="/">Creator</a></div><pre id="spre" hidden></pre></div>`;
+
+const SEARCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+
+function homePage(rows, { cat, q } = {}) {
+  const shown = rows.slice(0, LIMITS.page);
+  const more = rows.length > LIMITS.page ? `<a class="by more" href="${browseUrl({ cat, q, before: rows[LIMITS.page - 1].created_at })}">Older components →</a>` : '';
+  const filtered = !!(cat || q);
+  const head = '<h2 class="xh">Explorer</h2>' +
+    `<div class="srch">${SEARCH}<input id="q" type="search" maxlength="40" placeholder="Search components" aria-label="Search components" autocomplete="off" value="${esc(q || '')}" data-cat="${esc(cat || '')}"></div>` +
+    `<div class="cats">${[['All', undefined], ...CATS.map(c => [c, c])].map(([label, v]) => `<a class="cat${v === cat ? ' on' : ''}" href="${browseUrl({ cat: v, q })}">${esc(label)}</a>`).join('')}</div>`;
+  const used = [...new Set(shown.map(c => c.lang || 'web'))];
+  const langs = used.length > 1 ? `<div class="cats" id="langs">${[['', 'All languages'], ...LANGS.filter(l => used.includes(l.id)).map(l => [l.id, l.label])].map(([id, label], i) => `<button type="button" class="cat${i ? '' : ' on'}" data-lang="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : '';
+  const empty = filtered ? '<div class="empty">No components match.<br>Try another word or category.<br><a class="by" href="/">Clear filters</a></div>' : '<div class="empty">No components yet.<br><a class="by" href="/add-component">Be the first to add one</a></div>';
+  return shell('Explorer', head + (shown.length
+    ? langs + `<div class="xgrid" id="grid">${shown.map(xcard).join('')}</div><div class="empty" id="nomatch" hidden>No components match.<br>Try another word or category.</div>${more}`
+    : empty) + SHEET, ['browse']);
+}
+
+function profilePage(u, rows) {
+  const n = rows.length, cats = new Set(rows.map(c => c.cat)).size;
+  const head = `<div class="av">${esc(Array.from(u.name || u.username)[0])}</div><h1>${esc(u.name || u.username)}</h1><p class="hd">@${esc(u.username)}${u.role ? ' · ' + esc(u.role) : ''}</p>${u.bio ? `<p>${esc(u.bio)}</p><br>` : '<br>'}`;
+  return shell(`@${u.username}`, panel(head, avg(rows), 'AVG INTENSITY', `${n} component${n === 1 ? '' : 's'}`, [stat(n, 'Components'), stat(cats, 'Categories'), stat(fmt(u.created_at), 'Joined')]) +
+    `<div id="pf" data-user="${esc(u.username)}"></div>` + (n ? `<div class="grid">${rows.map(card).join('')}</div>` : '<div class="empty">Nothing added yet.</div>'), ['profile', 'browse']);
+}
+
+// The key box stays visible until the queue loads; admin.js then hides it and fills the dial, counts and tabs.
+const adminPage = () => shell('Admin', `<div class="adm">` +
+  panel('<h1>Review queue</h1>', 0, 'PENDING', 'Enter your admin key', [stat('–', 'Pending', 'n-pending'), stat('–', 'Approved', 'n-approved'), stat('–', 'Rejected', 'n-rejected')], { capId: 'cnt', gwId: 'gw' }) +
+  `<section class="panel left" id="keybox"><label><span>Admin key</span><input id="key" type="password" autocomplete="off"></label><button class="btn" id="load">Load queue</button></section>
+<div class="pills" id="tabs" hidden><button class="pill on" data-s="pending">Pending <small id="t-pending">0</small></button><button class="pill" data-s="approved">Approved <small id="t-approved">0</small></button><button class="pill" data-s="rejected">Rejected <small id="t-rejected">0</small></button></div>
+<p class="msg" id="msg" role="alert"></p><div class="grid" id="q"></div></div>`, ['admin']);
+
+const notFoundPage = msg => shell('Not found', `<div class="empty">${esc(msg)}</div>`);
+
+const addPage = (username = '') => shell('Add a component', panel('<h1>Add a component</h1>', 40, 'INTENSITY', 'Drag the slider to set how loud it is', [stat(CATS.length, 'Categories'), stat(LIMITS.perUser, 'Per person'), stat('CC0', 'Licence')], { gwId: 'gw' }) +
+`<div class="panel left form"><div class="tok" id="authbox"><div id="who" hidden>Signed in as <b id="whon"></b> · <button class="lnkbtn" id="out" type="button">Sign out</button></div>
+<div id="guest" hidden><b>Sign in to publish.</b> GitHub only confirms who you are. We never see your email or your repositories, and your username is your GitHub name.<a class="btn" id="signin" href="/auth/github?next=add" style="display:block;text-align:center;margin-top:10px">Sign in with GitHub</a></div></div>
+<div class="row"><label><span>Username</span><input id="username" maxlength="24" placeholder="e.g. octocat" autocomplete="off" value="${esc(username)}"></label>
+<label><span>Component name</span><input id="name" maxlength="${LIMITS.name}" placeholder="e.g. Pill toggle"></label></div>
+<div class="row"><label><span>Category</span><select id="cat">${CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
+<label><span>Intensity · <b id="vo">40</b></span><input id="v" type="range" min="0" max="100" value="40"></label></div>
+<label><span>Language</span><select id="lang">${LANGS.map(l => `<option value="${l.id}">${esc(l.label)}</option>`).join('')}</select></label>
+<div id="srcbox" hidden><h3 class="sh" id="srch">Your code</h3><p class="note">Add your source files (up to ${FILES.max}). They are saved and shown as text and are never run.</p><div id="srcfiles"></div><button type="button" class="btn" id="addfile">Add file</button><h3 class="sh">Live preview (HTML, CSS and JavaScript)</h3><p class="note">Plain code below that shows how your component looks in the gallery. Keep it matching your source above.</p></div>
+<label><span>HTML</span><textarea id="html" maxlength="${LIMITS.html}" placeholder='<button class="btn">Hello</button>'></textarea></label>
+<label><span>CSS</span><textarea id="css" maxlength="${LIMITS.css}" placeholder=".btn{padding:12px 20px;border-radius:12px}"></textarea></label>
+<label><span>JavaScript (optional, for animation)</span><textarea id="js" maxlength="${LIMITS.js}" placeholder="document.querySelector('.btn').onclick = () => alert('hi')"></textarea></label>
+<p class="note" id="jsmsg" hidden style="color:#b3261e"></p>
+<p class="note">Scripts run in a locked sandbox: no network, no storage, no access to the page. A person reads every script before it goes public.</p>
+<div class="row"><label><span>Short description (optional)</span><input id="descr" maxlength="${LIMITS.descr}" placeholder="What is it for?"></label><label><span>Tags (optional, comma separated)</span><input id="tags" maxlength="100" placeholder="toggle, switch"></label></div>
+<label><span>Live preview</span></label><div class="live"><iframe id="pv" sandbox tabindex="-1" title="Live preview"></iframe></div>
+<details><summary class="hd">About you (optional)</summary><br><div class="row"><label><span>Display name</span><input id="display" maxlength="${LIMITS.display}"></label><label><span>Role</span><input id="role" maxlength="${LIMITS.role}"></label></div><label><span>Bio</span><input id="bio" maxlength="${LIMITS.bio}"></label>
+<label id="tokwrap"><span>Old account token (only if you posted before GitHub sign-in)</span><input id="token" maxlength="32" autocomplete="off"></label></details>
+<details id="claimbox" hidden><summary class="hd">Link my old token account</summary><br><div class="row"><label><span>Old username</span><input id="cu" maxlength="24" autocomplete="off"></label><label><span>Old token</span><input id="ct" maxlength="32" autocomplete="off"></label></div><p class="msg" id="cmsg" role="alert"></p><button class="btn" id="cgo" type="button">Link it to this GitHub account</button></details><br>
+<label class="chk"><span><input type="checkbox" id="license"> I confirm that I have all the rights to upload this component, and I release it under <b>CC0</b> (public domain). It will be published openly on GitHub after review.</span></label>
+<p class="msg" id="msg" role="alert"></p>
+<div class="tok" id="done" hidden><b>Submitted for review.</b> It appears on the site once approved. This is your secret token. Save it somewhere safe: it is the only way to post as this username from another browser, and it is shown once.<code id="tokv"></code><a class="by" id="goto" href="/">Open your profile →</a></div>
+<button class="btn" id="go" style="width:100%;height:54px">Publish</button></div>`, ['add']);
+
+// GitHub sign-in, sessions and account sync. Storage-agnostic like app.js.
+//
+// Design in one paragraph: GitHub only proves who the person is. We keep GitHub's numeric id and login, never its
+// token (it is revoked right after use). The browser gets a random session id in an HttpOnly, Secure, SameSite=Lax
+// __Host- cookie; the database keeps only its SHA-256. Every state-changing request made with that cookie must come
+// from this site's own origin, so other sites cannot act on a signed-in person's behalf.
+
+const AUTH = { sessionDays: 30, maxSessions: 10, stateMs: 10 * 60 * 1000, authPerHour: 30, claimPerHour: 10, syncPerHour: 600, writePerHour: 120 };
+const SID = '__Host-sid', OAS = '__Host-oas';
+const NEXT = new Set(['add', 'home']);
+
+const cookieOf = (req, name) => {
+  for (const part of (req.headers.get('cookie') || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+};
+const setCookie = (name, value, maxAge) => `${name}=${value}; Max-Age=${maxAge}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+const clear = name => setCookie(name, '', 0);
+const withCookies = (res, cookies) => { for (const c of cookies) res.headers.append('set-cookie', c); return res; };
+const redirect = (loc, cookies = []) => withCookies(new Response(null, { status: 302, headers: { location: loc, 'cache-control': 'no-store' } }), cookies);
+const page = (msg, status, cookies = []) => withCookies(html(notFoundPage(msg), status), cookies);
+
+// The signed-in username, or null. Never trusts the cookie itself: it is hashed and looked up.
+async function sessionUser(req, store, now) {
+  const sid = cookieOf(req, SID);
+  return /^[a-f0-9]{64}$/.test(sid) ? store.getSession(await sha(sid), now) : null;
+}
+// Browsers always send Origin on POST, PUT and DELETE. Anything else, or any other site, is refused.
+const sameSite = (req, u) => {
+  const fetchSite = req.headers.get('sec-fetch-site');
+  return req.headers.get('origin') === u.origin && (!fetchSite || fetchSite === 'same-origin');
+};
+const limited = async (store, key, now, max, per = 3600000) => (await store.hit(key, Math.floor(now / per))) > max;
+const ipKey = async req => (await sha(req.headers.get('cf-connecting-ip') || 'unknown')).slice(0, 16);
+const configured = env => !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
+
+async function newSession(store, username, now, old) {
+  if (old) await store.delSession(await sha(old));
+  const sid = hex(32);
+  await store.addSession(await sha(sid), username, now + AUTH.sessionDays * 86400000, now, AUTH.maxSessions);
+  return setCookie(SID, sid, AUTH.sessionDays * 86400);
+}
+
+// Talks to GitHub: code -> short-lived token -> public id and login. The token is revoked straight away and never stored.
+async function identity(env, code, redirectUri) {
+  const f = env.ghFetch || fetch, sig = () => AbortSignal.timeout(8000);
+  const base = { 'user-agent': 'munari', accept: 'application/json' };
+  const t = await f('https://github.com/login/oauth/access_token', { method: 'POST', headers: { ...base, 'content-type': 'application/json' }, body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, code, redirect_uri: redirectUri }), signal: sig() });
+  const tj = await t.json();
+  const token = typeof tj?.access_token === 'string' && /^[\w-]{10,255}$/.test(tj.access_token) ? tj.access_token : '';
+  if (!token) throw new Error('no token');
+  try {
+    const r = await f('https://api.github.com/user', { headers: { ...base, authorization: 'Bearer ' + token }, signal: sig() });
+    const j = r.ok ? await r.json() : null;
+    if (!Number.isSafeInteger(j?.id) || j.id < 1 || typeof j.login !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(j.login)) throw new Error('bad profile');
+    return { id: j.id, login: j.login.toLowerCase() };
+  } finally {
+    try {
+      await f(`https://api.github.com/applications/${env.GITHUB_CLIENT_ID}/token`, { method: 'DELETE', headers: { ...base, 'content-type': 'application/json', authorization: 'Basic ' + btoa(env.GITHUB_CLIENT_ID + ':' + env.GITHUB_CLIENT_SECRET) }, body: JSON.stringify({ access_token: token }), signal: sig() });
+    } catch { /* best effort: the token is already unused and expires on its own */ }
+  }
+}
+
+// Handle = the GitHub login when it is free and allowed here, otherwise gh-<id>. Names are never taken over:
+// an old token account with the same name keeps it until its owner links it (see claim).
+async function findOrCreate(store, gh, now) {
+  let user = await store.getUserByGithub(gh.id);
+  if (user) return user;
+  const fit = USER_RE.test(gh.login) && !RESERVED.has(gh.login) && !/^gh-\d+$/.test(gh.login);
+  const names = fit && !(await store.getUser(gh.login)) ? [gh.login, 'gh-' + gh.id] : ['gh-' + gh.id];
+  for (const username of names) {
+    try { await store.createGithubUser({ username, github_id: gh.id, created_at: now }); }
+    catch (e) { if (e.code !== 'EXISTS') throw e; }
+    if ((user = await store.getUserByGithub(gh.id))) return user;
+  }
+  throw new Error('could not create account');
+}
+
+async function start(req, u, store, now, env) {
+  if (!configured(env)) return page('GitHub sign-in is not set up yet.', 503);
+  if (await limited(store, 'auth:' + (await ipKey(req)), now, AUTH.authPerHour)) return page('Too many attempts. Try again in an hour.', 429);
+  const next = NEXT.has(u.searchParams.get('next')) ? u.searchParams.get('next') : 'home';
+  const state = hex(16);
+  await store.putState(await sha(state), next, now + AUTH.stateMs);
+  // No scope: GitHub shares only the public profile. The state is also bound to this browser by a cookie.
+  const q = new URLSearchParams({ client_id: env.GITHUB_CLIENT_ID, redirect_uri: u.origin + '/auth/github/callback', state });
+  return redirect('https://github.com/login/oauth/authorize?' + q, [setCookie(OAS, state, AUTH.stateMs / 1000)]);
+}
+
+async function callback(req, u, store, now, env) {
+  if (!configured(env)) return page('GitHub sign-in is not set up yet.', 503);
+  if (await limited(store, 'auth:' + (await ipKey(req)), now, AUTH.authPerHour)) return page('Too many attempts. Try again in an hour.', 429);
+  const done = [clear(OAS)];
+  if (u.searchParams.get('error')) return redirect('/', done);
+  const state = u.searchParams.get('state') || '', code = u.searchParams.get('code') || '';
+  const fail = () => page('Sign-in expired or was not valid. Please start again.', 400, done);
+  if (!/^[a-f0-9]{32}$/.test(state) || !/^[\w-]{8,100}$/.test(code)) return fail();
+  const bound = cookieOf(req, OAS);
+  if (!bound || !same(bound, state)) return fail();                         // login CSRF: must be the browser that started it
+  const next = await store.takeState(await sha(state), now);                // single use
+  if (!next) return fail();
+  let gh;
+  try { gh = await identity(env, code, u.origin + '/auth/github/callback'); }
+  catch { return page('GitHub sign-in failed. Please try again.', 502, done); }
+  const user = await findOrCreate(store, gh, now);
+  const cookie = await newSession(store, user.username, now, cookieOf(req, SID));   // fresh session id every time
+  return redirect(next === 'add' ? `/user/${user.username}/add-component` : '/', [...done, cookie]);
+}
+
+async function body(req, max) {
+  if (!(req.headers.get('content-type') || '').includes('application/json')) return [null, json({ error: 'Send JSON' }, 415)];
+  const raw = await req.text();
+  if (raw.length > max) return [null, json({ error: 'Request too large' }, 413)];
+  let b; try { b = JSON.parse(raw); } catch { b = null; }
+  return b && typeof b === 'object' && !Array.isArray(b) ? [b, null] : [null, json({ error: 'Invalid request' }, 400)];
+}
+
+async function authRoutes(req, u, p, store, now, env) {
+  const m = req.method;
+  const allow = (...ms) => (ms.includes(m) ? null : json({ error: 'Method not allowed' }, 405, { allow: ms.join(', ') }));
+  if (p === '/auth/github') return allow('GET') || start(req, u, store, now, env);
+  if (p === '/auth/github/callback') return allow('GET') || callback(req, u, store, now, env);
+
+  const me = await sessionUser(req, store, now);
+  if (p === '/auth/logout') {
+    const bad = allow('POST') || (!sameSite(req, u) && json({ error: 'Cross-origin requests are not allowed' }, 403));
+    if (bad) return bad;
+    const sid = cookieOf(req, SID);
+    if (me && req.headers.get('content-type')?.includes('json')) {
+      let b; try { b = JSON.parse(await req.text()); } catch { b = null; }
+      if (b?.all === true) await store.delUserSessions(me);
+    }
+    if (/^[a-f0-9]{64}$/.test(sid)) await store.delSession(await sha(sid));
+    return withCookies(json({ ok: true }), [clear(SID)]);
+  }
+  if (p === '/api/me') {
+    if (m === 'GET') return json({ username: me, configured: configured(env) });
+    if (m !== 'DELETE') return allow('GET', 'DELETE');
+    if (!sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    if (!me) return json({ error: 'Sign in first' }, 401);
+    const [b, err] = await body(req, 500);
+    if (err) return err;
+    if (b.confirm !== me) return json({ error: 'Type your username to confirm' }, 400);
+    await store.deleteUser(me);
+    return withCookies(json({ ok: true }), [clear(SID)]);
+  }
+  if (p === '/api/me/claim') {
+    const bad = allow('POST');
+    if (bad) return bad;
+    if (!sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    if (!me) return json({ error: 'Sign in first' }, 401);
+    const [b, err] = await body(req, 500);
+    if (err) return err;
+    const to = typeof b.username === 'string' ? b.username.trim().toLowerCase() : '', token = typeof b.token === 'string' ? b.token.trim() : '';
+    if (await limited(store, 'claim:' + (await ipKey(req)), now, AUTH.claimPerHour) || await limited(store, 'claim:' + to, now, AUTH.claimPerHour)) return json({ error: 'Too many attempts, try again later' }, 429, { 'retry-after': '3600' });
+    const nope = () => json({ error: 'That username and token do not match an old account' }, 403);
+    if (!USER_RE.test(to) || !/^[a-f0-9]{32}$/.test(token)) return nope();
+    const [old, mine] = [await store.getUser(to), await store.getUser(me)];
+    if (!old || old.github_id != null || !old.token_hash || !same(old.token_hash, await sha(token))) return nope();
+    if (!mine || mine.github_id == null || mine.token_hash !== '') return json({ error: 'This account cannot be linked' }, 409);
+    if (!(await store.claimLegacy({ from: me, to, github_id: mine.github_id, token_hash: old.token_hash }))) return json({ error: 'Could not link. Your new GitHub account must have no components yet.' }, 409);
+    return withCookies(json({ ok: true, username: to }), [await newSession(store, to, now, cookieOf(req, SID))]);
+  }
+  if (p === '/api/sync') {
+    const bad = allow('GET', 'PUT');
+    if (bad) return bad;
+    if (m === 'PUT' && !sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    if (!me) return json({ error: 'Sign in first' }, 401);
+    if (await limited(store, 'sync:' + me, now, m === 'PUT' ? AUTH.writePerHour : AUTH.syncPerHour)) return json({ error: 'Too many requests, try again later' }, 429, { 'retry-after': '600' });
+    if (m === 'GET') return json((await store.getData(me)) || { rev: 0, data: null });
+    const [b, err] = await body(req, SYNC.bytes + 40000);
+    if (err) return err;
+    const data = cleanSync(b.data), rev = b.rev;
+    if (!data || !Number.isSafeInteger(rev) || rev < 0) return json({ error: 'Invalid request' }, 400);
+    const text = JSON.stringify(data);
+    if (text.length > SYNC.bytes) return json({ error: 'Too much data' }, 413);
+    const next = await store.putData(me, text, rev, now);
+    if (!next) return json({ error: 'conflict', ...((await store.getData(me)) || { rev: 0, data: null }) }, 409);
+    return json({ ok: true, rev: next });
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+// Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
+
+const RATE = { postPerHour: 20, newUserPerDay: 5 };
+
+
+const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+function secure(res) {
+  const h = res.headers;
+  h.set('x-content-type-options', 'nosniff');
+  h.set('referrer-policy', 'no-referrer');
+  h.set('x-frame-options', 'DENY');
+  h.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  if ((h.get('content-type') || '').startsWith('text/html')) h.set('content-security-policy', PAGE_CSP);
+  return res;
+}
+
+const bearer = req => /^Bearer ([a-f0-9]{32})$/.exec(req.headers.get('authorization') || '')?.[1] || '';
+const authed = async (req, user) => { const t = bearer(req); return !!(t && user && same(user.token_hash, await sha(t))); };
+
+// Optional ?cat= (must be a known category) and ?q= (free text) for browsing.
+const filters = u => {
+  const c = u.searchParams.get('cat');
+  return { cat: CATS.includes(c) ? c : undefined, q: cleanQuery(u.searchParams.get('q')) || undefined };
+};
+
+async function listApi(req, u, store, now) {
+  const user = (u.searchParams.get('user') || '').toLowerCase();
+  if (user && !USER_RE.test(user)) return json([], 200, { 'access-control-allow-origin': '*' });
+  const before = Number(u.searchParams.get('before')) || undefined;
+  const limit = Math.min(Math.max(parseInt(u.searchParams.get('limit'), 10) || LIMITS.api, 1), LIMITS.api);
+  // The owner (valid bearer token) also sees their pending and rejected items. Never cached publicly.
+  // Signed in as that user (cookie): same private view, and no CORS header so other sites cannot read it.
+  if (user && (await sessionUser(req, store, now)) === user) return json(await store.list({ user, before, limit, status: 'all' }));
+  if (user && bearer(req) && (await authed(req, await store.getUser(user)))) {
+    return json(await store.list({ user, before, limit, status: 'all' }), 200, { 'access-control-allow-origin': '*' });
+  }
+  const rows = await store.list({ user: user || undefined, before, limit, ...filters(u) });
+  return json(rows, 200, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=15' });
+}
+
+async function createApi(req, u, store, now, env) {
+  const origin = req.headers.get('origin');
+  if (origin && origin !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+  if (!(req.headers.get('content-type') || '').includes('application/json')) return json({ error: 'Send JSON' }, 415);
+
+  const sess = await sessionUser(req, store, now);
+  if (sess && !sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+
+  const ip = await sha(req.headers.get('cf-connecting-ip') || 'unknown');
+  if (await store.hit('post:' + ip.slice(0, 16), Math.floor(now / 3600000)) > RATE.postPerHour) return json({ error: 'Too many posts, try again later' }, 429, { 'retry-after': '3600' });
+
+  if (Number(req.headers.get('content-length')) > LIMITS.body) return json({ error: 'Request too large' }, 413);
+  const raw = await req.text();
+  if (raw.length > LIMITS.body) return json({ error: 'Request too large' }, 413);
+  let b; try { b = JSON.parse(raw); } catch { return json({ error: 'Invalid request' }, 400); }
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'Invalid request' }, 400);
+
+  let un = str(b.username, 64).toLowerCase();
+  // Signed in: you can only publish as yourself, whatever the form says.
+  if (sess) { if (un && un !== sess) return json({ error: `You are signed in as @${sess}` }, 403); un = sess; }
+  if (!USER_RE.test(un)) return json({ error: 'Username: 3–24 letters, numbers, - or _' }, 400);
+  if (RESERVED.has(un)) return json({ error: 'That username is reserved' }, 400);
+  const name = str(b.name, LIMITS.name);
+  if (name.length < 3) return json({ error: 'Give it a name (3+ letters)' }, 400);
+  const css = str(b.css, LIMITS.css);
+  if (!okCss(css)) return json({ error: 'That CSS uses something that is not allowed' }, 400);
+  const js = str(b.js, LIMITS.js);
+  if (!okJs(js)) return json({ error: 'That JavaScript will not run: it uses ' + jsProblem(js) }, 400);
+  const lang = LANG_IDS.includes(b.lang) ? b.lang : 'web';
+  const files = cleanFiles(lang, b.files);
+  if (files === null) return json({ error: lang === 'web' ? 'Source files are only for other languages' : 'Check the source files: 1 to 6 files, the right file type for the language, up to 8,000 characters each' }, 400);
+  const filesJson = files.length ? JSON.stringify(files) : '';
+  const clean = cleanHtml(str(b.html, LIMITS.html));
+  if (!clean) return json({ error: 'Add some HTML first' }, 400);
+  if (b.license !== true) return json({ error: 'Please agree to share it under the CC0 licence' }, 400);
+  const v = Number.isFinite(+b.v) ? Math.max(0, Math.min(100, Math.round(+b.v))) : 40;
+  const comp = { id: 'c' + hex(6), username: un, name, cat: CATS.includes(b.cat) ? b.cat : 'Other', v, html: clean, css, js, lang, files: filesJson, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
+  const prof = { name: str(b.display, LIMITS.display), role: str(b.role, LIMITS.role), bio: str(b.bio, LIMITS.bio) };
+
+  const existing = await store.getUser(un);
+  if (existing) {
+    if (!sess && !(await authed(req, existing))) return json({ error: existing.github_id != null ? 'That username belongs to a GitHub account. Sign in with GitHub to publish.' : 'That username is taken. Use the browser where you first posted, paste your token, or pick another.' }, 403);
+    if (await store.hasDuplicate(un, clean, css, js, filesJson)) return json({ error: 'You already submitted this exact component' }, 409);
+    const r = await store.addComponent(comp, prof, LIMITS.perUser, LIMITS.pending);
+    if (r === 'pending') return json({ error: `You have ${LIMITS.pending} components awaiting review. Wait for some to be reviewed.` }, 429);
+    if (r !== 'ok') return json({ error: `Component limit reached (${LIMITS.perUser})` }, 429);
+    return json({ ok: true, id: comp.id, status: 'pending', username: un, url: `/profile/user/${un}` }, 201);
+  }
+  // New accounts need GitHub sign-in, so nobody can squat someone else's name. ALLOW_ANONYMOUS=1 restores the old open signup.
+  if (env.ALLOW_ANONYMOUS !== '1') return json({ error: 'Sign in with GitHub to publish', signin: '/auth/github?next=add' }, 401);
+  if (/^gh-\d+$/.test(un)) return json({ error: 'That username is reserved' }, 400);
+  if (await store.hit('new:' + ip.slice(0, 16), Math.floor(now / 86400000)) > RATE.newUserPerDay) return json({ error: 'Too many new usernames from this network today' }, 429, { 'retry-after': '86400' });
+  const token = hex(16);
+  try { await store.createUser({ username: un, ...prof, token_hash: await sha(token), created_at: now }, comp); }
+  catch (e) { if (e.code === 'EXISTS') return json({ error: 'That username was just taken' }, 409); throw e; }
+  return json({ ok: true, id: comp.id, status: 'pending', username: un, token, url: `/profile/user/${un}` }, 201);
+}
+
+async function deleteApi(req, u, id, store, now) {
+  const comp = /^c[a-f0-9]{12}$/.test(id) ? await store.getComponent(id) : null;
+  if (!comp) return json({ error: 'Not found' }, 404);
+  const sess = await sessionUser(req, store, now);
+  if (sess === comp.username) { if (!sameSite(req, u)) return json({ error: 'Cross-origin requests are not allowed' }, 403); }
+  else if (!(await authed(req, await store.getUser(comp.username)))) return json({ error: 'Not allowed' }, 403);
+  await store.removeComponent(id);
+  return json({ ok: true });
+}
+
+// ---- Admin ----
+// ADMIN_KEY is a Worker secret. For stronger protection also put /admin* behind Cloudflare Access.
+const isAdmin = (req, key) => { const t = (/^Bearer (.{16,200})$/.exec(req.headers.get('authorization') || '') || [])[1]; return !!(key && t && same(t, key)); };
+
+// Brute-force guard: one wrong key locks that network out of the admin API for 10 minutes, even if the right key follows.
+// A request with no key at all (the page just opening) is not counted.
+const ADMIN_LOCK_MS = 600000;
+async function adminApi(req, u, p, store, now, env) {
+  const lockKey = 'adminlock:' + (await sha(req.headers.get('cf-connecting-ip') || 'unknown')).slice(0, 16);
+  const until = await store.lockedUntil(lockKey, now);
+  if (until) return json({ error: 'Too many wrong keys. Try again later.', retry_after: Math.ceil((until - now) / 1000) }, 429, { 'retry-after': String(Math.ceil((until - now) / 1000)) });
+  if (!isAdmin(req, env.ADMIN_KEY)) {
+    if (/^Bearer\s+\S/.test(req.headers.get('authorization') || '')) {
+      await store.lock(lockKey, now + ADMIN_LOCK_MS, now);
+      return json({ error: 'Not allowed', locked_minutes: ADMIN_LOCK_MS / 60000 }, 403);
+    }
+    return json({ error: 'Not allowed' }, 403);
+  }
+  const m = req.method;
+  if (p === '/api/admin/queue') {
+    if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });
+    // Default tab is the pending queue (oldest first); approved and rejected list newest first.
+    const want = u.searchParams.get('status'), status = ['approved', 'rejected'].includes(want) ? want : 'pending';
+    const items = status === 'pending' ? await store.queue(LIMITS.queue) : await store.list({ status, limit: LIMITS.queue });
+    return json({ status, counts: await store.counts(), items });
+  }
+  if (p === '/api/admin/export') {
+    if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });
+    const afterAt = Math.max(0, Number(u.searchParams.get('after_at')) || 0), afterId = /^c[a-f0-9]{12}$/.test(u.searchParams.get('after_id') || '') ? u.searchParams.get('after_id') : '';
+    return json(await store.exportApproved({ afterAt, afterId, limit: LIMITS.export }));
+  }
+  if (p === '/api/admin/review') {
+    if (m !== 'POST') return json({ error: 'Method not allowed' }, 405, { allow: 'POST' });
+    if (req.headers.get('origin') && req.headers.get('origin') !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    let b; try { b = JSON.parse(await req.text()); } catch { b = null; }
+    if (!b || typeof b !== 'object' || !/^c[a-f0-9]{12}$/.test(b.id || '')) return json({ error: 'Invalid request' }, 400);
+    if (b.action === 'delete') return (await store.getComponent(b.id)) ? (await store.removeComponent(b.id), json({ ok: true })) : json({ error: 'Not found' }, 404);
+    const status = { approve: 'approved', reject: 'rejected' }[b.action];
+    if (!status) return json({ error: 'Invalid action' }, 400);
+    return (await store.setStatus(b.id, status, status === 'rejected' ? str(b.reason, LIMITS.reason) : '', now)) ? json({ ok: true, status }) : json({ error: 'Not found' }, 404);
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+async function route(req, store, now, env) {
+  const u = new URL(req.url), p = u.pathname.replace(/\/+$/, '') || '/', m = req.method;
+  const allow = (...ms) => (ms.includes(m) ? null : json({ error: 'Method not allowed' }, 405, { allow: ms.join(', ') }));
+  let x;
+  if (p === '/healthz') return json({ ok: true });
+  if (p.startsWith('/auth/') || p === '/api/me' || p === '/api/me/claim' || p === '/api/sync') return authRoutes(req, u, p, store, now, env);
+  if (p === '/') {
+    const bad = allow('GET');
+    if (bad) return bad;
+    const f = filters(u);
+    return html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1, ...f }), f));
+  }
+  if (p === '/admin') return allow('GET') || html(adminPage());
+  if (p.startsWith('/api/admin/')) return adminApi(req, u, p, store, now, env);
+  if (p === '/add-component') return allow('GET') || html(addPage());
+  // The app sends people here with their handle filled in.
+  if ((x = p.match(/^\/user\/([A-Za-z0-9_-]{3,24})\/add-component$/))) return allow('GET') || html(addPage(x[1].toLowerCase()));
+  if ((x = p.match(/^\/profile\/user\/([A-Za-z0-9_-]{3,24})$/))) {
+    if ((x = allow('GET'))) return x;
+    const un = p.split('/').pop().toLowerCase(), user = await store.getUser(un);
+    if (!user) return html(notFoundPage(`No one goes by @${un} yet.`), 404);
+    return html(profilePage(user, await store.list({ user: un, limit: LIMITS.api })));
+  }
+  if (p === '/api/components') {
+    if (m === 'OPTIONS') return new Response(null, { status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-max-age': '86400' } });
+    if (m === 'GET') return listApi(req, u, store, now);
+    if (m === 'POST') return createApi(req, u, store, now, env);
+    return allow('GET', 'POST', 'OPTIONS');
+  }
+  if ((x = p.match(/^\/api\/components\/([^/]+)$/))) return allow('DELETE') || deleteApi(req, u, x[1], store, now);
+  return p.startsWith('/api/') ? json({ error: 'Not found' }, 404) : html(notFoundPage('Page not found.'), 404);
+}
+
+async function handle(req, store, now = Date.now(), env = {}) {
+  try { return secure(await route(req, store, now, env)); }
+  catch (e) { console.error(e); return secure(json({ error: 'Server error' }, 500)); }
+}
+
+const CLIENT={"add":"(()=>{// Shared by the Worker, the browser (public/assets/*.js) and the tests.\n// Plain ES module, no dependencies, no DOM access.\n\nconst CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];\nconst USER_RE = /^[a-z0-9_-]{3,24}$/;\nconst RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);\nconst LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };\n\n// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.\nconst cleanQuery = x => String(x ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 40);\n\n// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.\nfunction cleanTags(x) {\n  const list = Array.isArray(x) ? x : String(x ?? '').split(',');\n  const out = [];\n  for (const t of list) {\n    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);\n    if (w && !out.includes(w)) out.push(w);\n    if (out.length >= LIMITS.tags) break;\n  }\n  return out.join(',');\n}\n\n// Same colour scale as the app's intensity ring: green (calm) to red (loud).\nconst ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;\nconst word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\n// ---------- CSS ----------\n// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.\nfunction okCss(css) {\n  const c = String(css ?? '').replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');\n  if (/[\\\\<]/.test(c)) return false;\n  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\\b)/i.test(c)) return false;\n  if (/expression\\s*\\(|javascript:|vbscript:|behavior\\s*:|-moz-binding|image-set\\s*\\(|element\\s*\\(|cross-fade\\s*\\(|\\bsrc\\s*\\(/i.test(c)) return false;\n  if (/url\\s*\\(\\s*['\"]?(?!data:image\\/|#)/i.test(c)) return false;\n  return true;\n}\n\n// ---------- Languages and source files ----------\n// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:\n// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.\nconst LANGS = [\n  { id: 'web', label: 'HTML / CSS / JS', exts: [] },\n  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },\n  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },\n  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },\n  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },\n  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },\n  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },\n  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },\n  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },\n  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },\n  { id: 'xml', label: 'Android XML', exts: ['xml'] },\n  { id: 'python', label: 'Python', exts: ['py'] },\n  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },\n  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },\n];\nconst LANG_IDS = LANGS.map(l => l.id);\nconst langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;\nconst FILES = { max: 6, code: 8000, total: 24000 };\nconst FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;\n// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.\nfunction cleanFiles(lang, files) {\n  if (!LANG_IDS.includes(lang)) return null;\n  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);\n  if (list === null) return null;\n  if (lang === 'web') return list.length ? null : [];\n  const exts = LANGS.find(l => l.id === lang).exts;\n  if (list.length < 1 || list.length > FILES.max) return null;\n  const seen = new Set(); const out = []; let total = 0;\n  for (const f of list) {\n    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;\n    const name = f.name.trim(), code = f.code.replace(/\\r\\n?/g, '\\n');\n    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;\n    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';\n    if (!exts.includes(ext)) return null;\n    if (seen.has(name.toLowerCase())) return null;\n    seen.add(name.toLowerCase());\n    if (!code.trim() || code.length > FILES.code || code.includes('\\0')) return null;\n    total += code.length;\n    out.push({ name, code });\n  }\n  return total > FILES.total ? null : out;\n}\nfunction parseFiles(s) {\n  if (Array.isArray(s)) return s;\n  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }\n}\n\n// ---------- JavaScript ----------\n// Scripts only ever run inside <iframe sandbox=\"allow-scripts\"> (no same-origin) under a CSP with no network,\n// so this list is a quality gate and a first filter for the reviewer, not the security boundary.\nconst JS_RULES = [\n  [/\\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],\n  [/\\b(localStorage|sessionStorage|indexedDB|caches|cookie)\\b/, 'storage or cookies'],\n  [/\\b(eval|Function|Proxy|Reflect)\\b|\\bset(Timeout|Interval)\\s*\\(\\s*['\"`]/, 'eval, Function or code in a string'],\n  [/\\b(location|history|navigator)\\s*[.=\\[]|\\b(window|self|globalThis|document|top|parent|frames|opener)\\s*\\.\\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\\b|(?<![.\\w])open\\s*\\(|\\bpostMessage\\b|\\bsrcdoc\\b/, 'navigation, popups or messaging with the page'],\n  [/\\b(window|self|globalThis|document|top|parent)\\s*\\[|(\\.|\\[\\s*['\"`])\\s*constructor\\b|__proto__|__defineGetter__|__defineSetter__|\\bcreateContextualFragment\\b|\\bdocument\\s*\\.\\s*write/, 'a way to reach hidden browser features'],\n  [/\\[\\s*['\"`]\\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\\s*['\"`]\\s*\\]/, 'a way to reach hidden browser features', true],\n  [/\\bimport\\s*[(\\s{*'\"]|\\bexport\\s/, 'import or export'],\n  [/<\\/script|<!\\-\\-/i, 'a closing script tag or an HTML comment opener'],\n];\n// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.\nfunction jsProblem(js) {\n  const j = String(js ?? '');\n  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';\n  const nc = j.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/(^|[^:\\\\])\\/\\/.*$/gm, '$1');\n  const bare = nc.replace(/'(?:[^'\\\\\\n]|\\\\.)*'|\"(?:[^\"\\\\\\n]|\\\\.)*\"/g, \"''\");\n  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;\n  if (/\\\\/.test(bare)) return 'escape sequences outside of text';\n  return '';\n}\nconst okJs = js => jsProblem(js) === '';\n\n// ---------- HTML ----------\nconst HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));\nconst SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));\nconst VOID = new Set(['br', 'hr', 'img', 'input']);\nconst ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));\nconst SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));\nconst ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;\nconst DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\\b[\\s\\S]*?<\\/\\1\\s*>/gi;\nconst TAG_RE = /<\!--[\\s\\S]*?-->|<(\\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:\"[^\"]*\"|'[^']*'|[^'\">])*)>/g;\nconst ATTR_RE = /([^\\s\"'<>\\/=]+)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+)))?/g;\n\nconst text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');\n\nfunction cleanAttrs(raw) {\n  let out = '';\n  for (const m of raw.matchAll(ATTR_RE)) {\n    const k = m[1].toLowerCase();\n    const v = m[2] ?? m[3] ?? m[4] ?? '';\n    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);\n    if (k.startsWith('on')) ok = false;\n    else if (k === 'href') ok = /^#[\\w-]*$/.test(v);\n    else if (k === 'src') ok = /^data:image\\/(png|jpe?g|gif|webp|svg\\+xml)[;,]/i.test(v);\n    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());\n    else if (k === 'style') ok = !v.includes('&') && okCss(v);\n    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);\n    if (!ok) continue;\n    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}=\"${v.replace(/\"/g, '&quot;').replace(/</g, '&lt;')}\"`;\n  }\n  return out;\n}\n\n// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.\nfunction cleanHtml(input) {\n  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');\n  let out = '', last = 0, m;\n  TAG_RE.lastIndex = 0;\n  while ((m = TAG_RE.exec(s))) {\n    out += text(s.slice(last, m.index));\n    last = m.index + m[0].length;\n    if (m[0].startsWith('<\!--')) continue;\n    const closing = m[1] === '/', name = m[2].toLowerCase();\n    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;\n    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }\n    out += `<${name}${cleanAttrs(m[3])}${/\\/\\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;\n  }\n  return (out + text(s.slice(last))).trim();\n}\n\n// The document shown inside <iframe sandbox>. The CSP is the real protection.\n// Pass `j` only for an iframe that has sandbox=\"allow-scripts\" (see sandboxFor). Without it no script is added or allowed.\nfunction doc(h, c, j) {\n  const css = okCss(c) ? String(c || '') : '';\n  const js = j && okJs(j) ? String(j) : '';\n  return '<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src \\'none\\'; style-src \\'unsafe-inline\\'; ' + (js ? 'script-src \\'unsafe-inline\\'; ' : '') + 'img-src data:; base-uri \\'none\\'; form-action \\'none\\'\">' +\n    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '<\/script>' : '');\n}\n// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.\nconst sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');\n\n// ---------- Gauge ----------\n// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it\n// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).\n// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.\nconst GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];\nfunction gaugeAngle(v) {\n  const d = Math.max(0, Math.min(100, +v || 0)) * 5;\n  let j = 1;\n  while (j < 6 && d > GL[j]) j++;\n  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);\n}\nfunction gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {\n  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';\n  let ticks = '';\n  for (let n = 0; n <= 50; n++) {\n    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;\n    ticks += `<line x1=\"${(118 + 85 * s).toFixed(2)}\" y1=\"${(118 + 85 * o).toFixed(2)}\" x2=\"${(118 + r2 * s).toFixed(2)}\" y2=\"${(118 + r2 * o).toFixed(2)}\" stroke=\"${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}\" stroke-width=\"${major ? 2 : 1.2}\" stroke-linecap=\"round\"/>`;\n  }\n  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x=\"${x}\" y=\"${y}\">${t}</text>`).join('');\n  const safeId = String(id).replace(/[^\\w-]/g, '');\n  return `<div class=\"gauge-housing\" style=\"--c:${c}\"><div class=\"gauge-bezel\"><div class=\"gauge-face\"><svg class=\"gauge-svg\" viewBox=\"0 0 236 236\" aria-hidden=\"true\"><defs><filter id=\"gf-${safeId}\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feGaussianBlur stdDeviation=\"2.5\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter></defs><circle cx=\"118\" cy=\"118\" r=\"102\" fill=\"none\" stroke=\"#dde2e9\" stroke-width=\"1\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"#e1e5eb\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"${c}\" stroke-width=\"6\" stroke-linecap=\"round\" filter=\"url(#gf-${safeId})\" stroke-dasharray=\"428\" stroke-dashoffset=\"${(428 * (1 - f)).toFixed(1)}\"/><g>${ticks}</g><g font-family=\"ui-monospace, Menlo, Consolas, monospace\" font-size=\"9\" fill=\"#8a919c\" text-anchor=\"middle\">${nums}</g></svg><div class=\"needle-assembly\" style=\"transform:rotate(${a.toFixed(1)}deg)\"><div class=\"needle-blade\"></div></div><div class=\"needle-cap\"></div><div class=\"gauge-readout\"><div class=\"readout-mode\">${esc(label)}</div><div><span class=\"readout-value\">${v}</span><span class=\"readout-unit\">${esc(unit)}</span></div></div><div class=\"gauge-glass\"></div></div></div></div>`;\n}\n\n// ---------- Account sync ----------\n// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.\nconst SYNC = { ids: 2000, bytes: 120000 };\nconst SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;\nconst GH_RE = /^[a-z\\d](?:[a-z\\d]|-(?=[a-z\\d])){0,38}$/i;\nfunction cleanSync(d) {\n  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;\n  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);\n  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, n) : '');\n  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};\n  const web = t(m.web, 80);\n  return {\n    liked: ids(d.liked), saved: ids(d.saved),\n    me: {\n      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),\n      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',\n      web: /[\\s<>\"'`\\\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,\n      hint: m.hint !== false, calm: m.calm === true,\n    },\n  };\n}\n\n\nconst $ = s => document.querySelector(s);\nconst store = {\n  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },\n  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: token is still shown once */ } },\n};\nconst go = u => (window.__go || (x => { location.href = x; }))(u);\n\n$('#username').value = $('#username').value || store.get('kit.user');\nconst jf = (p, o = {}) => fetch(p, { credentials: 'same-origin', ...o, headers: { 'content-type': 'application/json', ...(o.headers || {}) } });\nlet signedIn = false;\n// Signed in: the username is your verified GitHub name. Not signed in: offer GitHub (old token accounts still work below).\n(async () => {\n  const me = await jf('/api/me').then(r => r.json()).catch(() => ({}));\n  if (me.username) {\n    signedIn = true;\n    $('#who').hidden = false; $('#whon').textContent = '@' + me.username;\n    $('#username').value = me.username; $('#username').readOnly = true;\n    $('#tokwrap').hidden = true; $('#claimbox').hidden = false;\n  } else {\n    $('#guest').hidden = false;\n    if (!me.configured) $('#signin').hidden = true;\n  }\n})();\n$('#out').onclick = async () => { await jf('/auth/logout', { method: 'POST' }).catch(() => {}); location.reload(); };\n$('#cgo').onclick = async () => {\n  const msg = $('#cmsg'); msg.textContent = ''; $('#cgo').disabled = true;\n  try {\n    const r = await jf('/api/me/claim', { method: 'POST', body: JSON.stringify({ username: $('#cu').value, token: $('#ct').value }) });\n    const d = await r.json().catch(() => ({}));\n    if (!r.ok) throw new Error(d.error || 'Something went wrong');\n    location.reload();\n  } catch (e) { msg.textContent = e.message; $('#cgo').disabled = false; }\n};\nconst prev = () => { const why = jsProblem($('#js').value); $('#jsmsg').hidden = !why; $('#jsmsg').textContent = why ? 'This script will not run: it uses ' + why + '.' : ''; const j = why ? '' : $('#js').value; $('#pv').setAttribute('sandbox', j ? 'allow-scripts' : ''); $('#pv').srcdoc = doc($('#html').value, $('#css').value, j); };\n['html', 'css', 'js'].forEach(i => $('#' + i).addEventListener('input', prev));\n\n// Source files for other languages: stored and shown as text, never run.\nconst rows = () => [...document.querySelectorAll('#srcfiles .sf')];\nconst extHint = () => LANGS.find(l => l.id === $('#lang').value).exts.map(e => '.' + e).join(' ');\nconst addRow = () => {\n  if (rows().length >= FILES.max) return;\n  const d = document.createElement('div'); d.className = 'sf';\n  const n = document.createElement('input'); n.placeholder = 'File name, e.g. Button' + (LANGS.find(l => l.id === $('#lang').value).exts[0] ? '.' + LANGS.find(l => l.id === $('#lang').value).exts[0] : ''); n.maxLength = 40; n.setAttribute('aria-label', 'File name');\n  const t = document.createElement('textarea'); t.maxLength = FILES.code; t.placeholder = 'Paste the code'; t.setAttribute('aria-label', 'File code');\n  const x = document.createElement('button'); x.type = 'button'; x.className = 'btn'; x.textContent = 'Remove file';\n  x.addEventListener('click', () => { d.remove(); if (!rows().length) addRow(); });\n  d.append(n, t, x); $('#srcfiles').append(d);\n};\n$('#lang').addEventListener('change', () => {\n  const web = $('#lang').value === 'web';\n  $('#srcbox').hidden = web;\n  $('#srch').textContent = 'Your ' + langLabel($('#lang').value) + ' code';\n  if (!web && !rows().length) addRow();\n  $('#addfile').hidden = rows().length >= FILES.max;\n  for (const n of document.querySelectorAll('#srcfiles input')) n.placeholder = 'File name, e.g. Button' + (LANGS.find(l => l.id === $('#lang').value).exts[0] ? '.' + LANGS.find(l => l.id === $('#lang').value).exts[0] : '');\n});\n$('#addfile').addEventListener('click', () => { addRow(); $('#addfile').hidden = rows().length >= FILES.max; });\nconst collectFiles = () => $('#lang').value === 'web' ? [] : rows().map(r => ({ name: r.querySelector('input').value, code: r.querySelector('textarea').value }));\n// The dial on this page follows the slider, so you see how loud the component reads.\nconst dial = () => { $('#vo').textContent = $('#v').value; $('#gw').innerHTML = gauge(+$('#v').value, 'hero', 'INTENSITY'); };\n$('#v').addEventListener('input', dial);\ndial();\nprev();\n\n$('#go').onclick = async () => {\n  const un = $('#username').value.trim().toLowerCase(), msg = $('#msg');\n  msg.textContent = '';\n  if (!$('#license').checked) { msg.textContent = 'Please confirm you have the rights to upload this component.'; return; }\n  if (!okCss($('#css').value)) { msg.textContent = 'That CSS uses something that is not allowed.'; return; }\n  if (cleanFiles($('#lang').value, collectFiles()) === null) { msg.textContent = 'Check the source files: 1 to 6 files, a file type that matches the language (' + extHint() + '), up to 8,000 characters each, and no repeated names.'; return; }\n  if (!okJs($('#js').value)) { msg.textContent = 'That JavaScript will not run: it uses ' + jsProblem($('#js').value) + '.'; return; }\n  const token = signedIn ? '' : ($('#token').value.trim() || store.get('kit.tok.' + un));\n  $('#go').disabled = true;\n  try {\n    const r = await fetch('/api/components', {\n      method: 'POST',\n      headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },\n      body: JSON.stringify({\n        username: un, name: $('#name').value, cat: $('#cat').value, v: +$('#v').value, html: $('#html').value, css: $('#css').value, js: $('#js').value, lang: $('#lang').value, files: collectFiles(),\n        descr: $('#descr').value, tags: $('#tags').value, license: $('#license').checked,\n        display: $('#display').value, role: $('#role').value, bio: $('#bio').value,\n      }),\n    });\n    const d = await r.json().catch(() => ({}));\n    if (r.status === 401) $('#guest').hidden = false;\n    if (!r.ok) throw new Error(d.error || 'Something went wrong');\n    store.set('kit.user', un);\n    if (d.token) {\n      store.set('kit.tok.' + un, d.token);\n      $('#tokv').textContent = d.token;\n      $('#goto').href = d.url;\n      $('#done').hidden = false;\n      $('#go').hidden = true;\n    } else { go(d.url); }\n  } catch (e) { msg.textContent = e.message; $('#go').disabled = false; }\n};\n})();","profile":"(async()=>{// Shared by the Worker, the browser (public/assets/*.js) and the tests.\n// Plain ES module, no dependencies, no DOM access.\n\nconst CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];\nconst USER_RE = /^[a-z0-9_-]{3,24}$/;\nconst RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);\nconst LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };\n\n// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.\nconst cleanQuery = x => String(x ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 40);\n\n// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.\nfunction cleanTags(x) {\n  const list = Array.isArray(x) ? x : String(x ?? '').split(',');\n  const out = [];\n  for (const t of list) {\n    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);\n    if (w && !out.includes(w)) out.push(w);\n    if (out.length >= LIMITS.tags) break;\n  }\n  return out.join(',');\n}\n\n// Same colour scale as the app's intensity ring: green (calm) to red (loud).\nconst ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;\nconst word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\n// ---------- CSS ----------\n// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.\nfunction okCss(css) {\n  const c = String(css ?? '').replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');\n  if (/[\\\\<]/.test(c)) return false;\n  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\\b)/i.test(c)) return false;\n  if (/expression\\s*\\(|javascript:|vbscript:|behavior\\s*:|-moz-binding|image-set\\s*\\(|element\\s*\\(|cross-fade\\s*\\(|\\bsrc\\s*\\(/i.test(c)) return false;\n  if (/url\\s*\\(\\s*['\"]?(?!data:image\\/|#)/i.test(c)) return false;\n  return true;\n}\n\n// ---------- Languages and source files ----------\n// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:\n// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.\nconst LANGS = [\n  { id: 'web', label: 'HTML / CSS / JS', exts: [] },\n  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },\n  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },\n  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },\n  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },\n  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },\n  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },\n  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },\n  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },\n  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },\n  { id: 'xml', label: 'Android XML', exts: ['xml'] },\n  { id: 'python', label: 'Python', exts: ['py'] },\n  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },\n  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },\n];\nconst LANG_IDS = LANGS.map(l => l.id);\nconst langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;\nconst FILES = { max: 6, code: 8000, total: 24000 };\nconst FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;\n// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.\nfunction cleanFiles(lang, files) {\n  if (!LANG_IDS.includes(lang)) return null;\n  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);\n  if (list === null) return null;\n  if (lang === 'web') return list.length ? null : [];\n  const exts = LANGS.find(l => l.id === lang).exts;\n  if (list.length < 1 || list.length > FILES.max) return null;\n  const seen = new Set(); const out = []; let total = 0;\n  for (const f of list) {\n    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;\n    const name = f.name.trim(), code = f.code.replace(/\\r\\n?/g, '\\n');\n    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;\n    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';\n    if (!exts.includes(ext)) return null;\n    if (seen.has(name.toLowerCase())) return null;\n    seen.add(name.toLowerCase());\n    if (!code.trim() || code.length > FILES.code || code.includes('\\0')) return null;\n    total += code.length;\n    out.push({ name, code });\n  }\n  return total > FILES.total ? null : out;\n}\nfunction parseFiles(s) {\n  if (Array.isArray(s)) return s;\n  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }\n}\n\n// ---------- JavaScript ----------\n// Scripts only ever run inside <iframe sandbox=\"allow-scripts\"> (no same-origin) under a CSP with no network,\n// so this list is a quality gate and a first filter for the reviewer, not the security boundary.\nconst JS_RULES = [\n  [/\\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],\n  [/\\b(localStorage|sessionStorage|indexedDB|caches|cookie)\\b/, 'storage or cookies'],\n  [/\\b(eval|Function|Proxy|Reflect)\\b|\\bset(Timeout|Interval)\\s*\\(\\s*['\"`]/, 'eval, Function or code in a string'],\n  [/\\b(location|history|navigator)\\s*[.=\\[]|\\b(window|self|globalThis|document|top|parent|frames|opener)\\s*\\.\\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\\b|(?<![.\\w])open\\s*\\(|\\bpostMessage\\b|\\bsrcdoc\\b/, 'navigation, popups or messaging with the page'],\n  [/\\b(window|self|globalThis|document|top|parent)\\s*\\[|(\\.|\\[\\s*['\"`])\\s*constructor\\b|__proto__|__defineGetter__|__defineSetter__|\\bcreateContextualFragment\\b|\\bdocument\\s*\\.\\s*write/, 'a way to reach hidden browser features'],\n  [/\\[\\s*['\"`]\\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\\s*['\"`]\\s*\\]/, 'a way to reach hidden browser features', true],\n  [/\\bimport\\s*[(\\s{*'\"]|\\bexport\\s/, 'import or export'],\n  [/<\\/script|<!\\-\\-/i, 'a closing script tag or an HTML comment opener'],\n];\n// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.\nfunction jsProblem(js) {\n  const j = String(js ?? '');\n  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';\n  const nc = j.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/(^|[^:\\\\])\\/\\/.*$/gm, '$1');\n  const bare = nc.replace(/'(?:[^'\\\\\\n]|\\\\.)*'|\"(?:[^\"\\\\\\n]|\\\\.)*\"/g, \"''\");\n  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;\n  if (/\\\\/.test(bare)) return 'escape sequences outside of text';\n  return '';\n}\nconst okJs = js => jsProblem(js) === '';\n\n// ---------- HTML ----------\nconst HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));\nconst SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));\nconst VOID = new Set(['br', 'hr', 'img', 'input']);\nconst ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));\nconst SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));\nconst ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;\nconst DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\\b[\\s\\S]*?<\\/\\1\\s*>/gi;\nconst TAG_RE = /<\!--[\\s\\S]*?-->|<(\\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:\"[^\"]*\"|'[^']*'|[^'\">])*)>/g;\nconst ATTR_RE = /([^\\s\"'<>\\/=]+)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+)))?/g;\n\nconst text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');\n\nfunction cleanAttrs(raw) {\n  let out = '';\n  for (const m of raw.matchAll(ATTR_RE)) {\n    const k = m[1].toLowerCase();\n    const v = m[2] ?? m[3] ?? m[4] ?? '';\n    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);\n    if (k.startsWith('on')) ok = false;\n    else if (k === 'href') ok = /^#[\\w-]*$/.test(v);\n    else if (k === 'src') ok = /^data:image\\/(png|jpe?g|gif|webp|svg\\+xml)[;,]/i.test(v);\n    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());\n    else if (k === 'style') ok = !v.includes('&') && okCss(v);\n    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);\n    if (!ok) continue;\n    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}=\"${v.replace(/\"/g, '&quot;').replace(/</g, '&lt;')}\"`;\n  }\n  return out;\n}\n\n// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.\nfunction cleanHtml(input) {\n  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');\n  let out = '', last = 0, m;\n  TAG_RE.lastIndex = 0;\n  while ((m = TAG_RE.exec(s))) {\n    out += text(s.slice(last, m.index));\n    last = m.index + m[0].length;\n    if (m[0].startsWith('<\!--')) continue;\n    const closing = m[1] === '/', name = m[2].toLowerCase();\n    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;\n    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }\n    out += `<${name}${cleanAttrs(m[3])}${/\\/\\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;\n  }\n  return (out + text(s.slice(last))).trim();\n}\n\n// The document shown inside <iframe sandbox>. The CSP is the real protection.\n// Pass `j` only for an iframe that has sandbox=\"allow-scripts\" (see sandboxFor). Without it no script is added or allowed.\nfunction doc(h, c, j) {\n  const css = okCss(c) ? String(c || '') : '';\n  const js = j && okJs(j) ? String(j) : '';\n  return '<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src \\'none\\'; style-src \\'unsafe-inline\\'; ' + (js ? 'script-src \\'unsafe-inline\\'; ' : '') + 'img-src data:; base-uri \\'none\\'; form-action \\'none\\'\">' +\n    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '<\/script>' : '');\n}\n// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.\nconst sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');\n\n// ---------- Gauge ----------\n// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it\n// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).\n// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.\nconst GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];\nfunction gaugeAngle(v) {\n  const d = Math.max(0, Math.min(100, +v || 0)) * 5;\n  let j = 1;\n  while (j < 6 && d > GL[j]) j++;\n  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);\n}\nfunction gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {\n  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';\n  let ticks = '';\n  for (let n = 0; n <= 50; n++) {\n    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;\n    ticks += `<line x1=\"${(118 + 85 * s).toFixed(2)}\" y1=\"${(118 + 85 * o).toFixed(2)}\" x2=\"${(118 + r2 * s).toFixed(2)}\" y2=\"${(118 + r2 * o).toFixed(2)}\" stroke=\"${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}\" stroke-width=\"${major ? 2 : 1.2}\" stroke-linecap=\"round\"/>`;\n  }\n  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x=\"${x}\" y=\"${y}\">${t}</text>`).join('');\n  const safeId = String(id).replace(/[^\\w-]/g, '');\n  return `<div class=\"gauge-housing\" style=\"--c:${c}\"><div class=\"gauge-bezel\"><div class=\"gauge-face\"><svg class=\"gauge-svg\" viewBox=\"0 0 236 236\" aria-hidden=\"true\"><defs><filter id=\"gf-${safeId}\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feGaussianBlur stdDeviation=\"2.5\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter></defs><circle cx=\"118\" cy=\"118\" r=\"102\" fill=\"none\" stroke=\"#dde2e9\" stroke-width=\"1\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"#e1e5eb\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"${c}\" stroke-width=\"6\" stroke-linecap=\"round\" filter=\"url(#gf-${safeId})\" stroke-dasharray=\"428\" stroke-dashoffset=\"${(428 * (1 - f)).toFixed(1)}\"/><g>${ticks}</g><g font-family=\"ui-monospace, Menlo, Consolas, monospace\" font-size=\"9\" fill=\"#8a919c\" text-anchor=\"middle\">${nums}</g></svg><div class=\"needle-assembly\" style=\"transform:rotate(${a.toFixed(1)}deg)\"><div class=\"needle-blade\"></div></div><div class=\"needle-cap\"></div><div class=\"gauge-readout\"><div class=\"readout-mode\">${esc(label)}</div><div><span class=\"readout-value\">${v}</span><span class=\"readout-unit\">${esc(unit)}</span></div></div><div class=\"gauge-glass\"></div></div></div></div>`;\n}\n\n// ---------- Account sync ----------\n// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.\nconst SYNC = { ids: 2000, bytes: 120000 };\nconst SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;\nconst GH_RE = /^[a-z\\d](?:[a-z\\d]|-(?=[a-z\\d])){0,38}$/i;\nfunction cleanSync(d) {\n  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;\n  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);\n  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, n) : '');\n  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};\n  const web = t(m.web, 80);\n  return {\n    liked: ids(d.liked), saved: ids(d.saved),\n    me: {\n      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),\n      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',\n      web: /[\\s<>\"'`\\\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,\n      hint: m.hint !== false, calm: m.calm === true,\n    },\n  };\n}\n\n// For the owner (this browser holds the token): show Delete on cards, and list items still awaiting review.\n\nconst user = document.getElementById('pf')?.dataset.user || '';\nlet token = '';\ntry { token = localStorage.getItem('kit.tok.' + user) || ''; } catch { /* storage blocked */ }\n\nconst del = (card, id) => {\n  const b = document.createElement('button');\n  b.className = 'del'; b.textContent = 'Delete';\n  let armed = false;\n  b.onclick = async () => {\n    if (!armed) { armed = true; b.textContent = 'Tap again to delete'; return; }\n    b.disabled = true;\n    const r = await fetch('/api/components/' + id, { method: 'DELETE', headers: { authorization: 'Bearer ' + token } });\n    if (r.ok) card.remove(); else { b.disabled = false; b.textContent = 'Failed, retry'; armed = false; }\n  };\n  card.append(b);\n};\n\nif (token) {\n  for (const card of document.querySelectorAll('.card[data-id]')) del(card, card.dataset.id);\n  const r = await fetch('/api/components?user=' + encodeURIComponent(user), { headers: { authorization: 'Bearer ' + token } }).catch(() => null);\n  const rows = r && r.ok ? (await r.json()).filter(c => c.status !== 'approved') : [];\n  if (rows.length) {\n    const wrap = document.createElement('div');\n    wrap.className = 'grid';\n    wrap.style.marginBottom = '24px';\n    for (const c of rows) {\n      const card = document.createElement('article');\n      card.className = 'card';\n      card.dataset.id = c.id;\n      const pv = document.createElement('div'); pv.className = 'pv';\n      const f = document.createElement('iframe'); f.setAttribute('sandbox', sandboxFor(c)); f.title = c.name; f.srcdoc = doc(c.html, c.css, c.js);\n      pv.append(f);\n      const tag = document.createElement('span');\n      tag.className = 'pend' + (c.status === 'rejected' ? ' rej' : '');\n      tag.textContent = c.status === 'rejected' ? 'Rejected' + (c.reason ? ': ' + c.reason : '') : 'Awaiting review';\n      const nm = document.createElement('b'); nm.textContent = ' ' + c.name;\n      card.append(pv, tag, nm);\n      del(card, c.id);\n      wrap.append(card);\n    }\n    document.getElementById('pf').append(wrap);\n  }\n}\n})();","admin":"(()=>{// Shared by the Worker, the browser (public/assets/*.js) and the tests.\n// Plain ES module, no dependencies, no DOM access.\n\nconst CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];\nconst USER_RE = /^[a-z0-9_-]{3,24}$/;\nconst RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);\nconst LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };\n\n// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.\nconst cleanQuery = x => String(x ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 40);\n\n// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.\nfunction cleanTags(x) {\n  const list = Array.isArray(x) ? x : String(x ?? '').split(',');\n  const out = [];\n  for (const t of list) {\n    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);\n    if (w && !out.includes(w)) out.push(w);\n    if (out.length >= LIMITS.tags) break;\n  }\n  return out.join(',');\n}\n\n// Same colour scale as the app's intensity ring: green (calm) to red (loud).\nconst ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;\nconst word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\n// ---------- CSS ----------\n// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.\nfunction okCss(css) {\n  const c = String(css ?? '').replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');\n  if (/[\\\\<]/.test(c)) return false;\n  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\\b)/i.test(c)) return false;\n  if (/expression\\s*\\(|javascript:|vbscript:|behavior\\s*:|-moz-binding|image-set\\s*\\(|element\\s*\\(|cross-fade\\s*\\(|\\bsrc\\s*\\(/i.test(c)) return false;\n  if (/url\\s*\\(\\s*['\"]?(?!data:image\\/|#)/i.test(c)) return false;\n  return true;\n}\n\n// ---------- Languages and source files ----------\n// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:\n// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.\nconst LANGS = [\n  { id: 'web', label: 'HTML / CSS / JS', exts: [] },\n  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },\n  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },\n  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },\n  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },\n  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },\n  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },\n  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },\n  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },\n  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },\n  { id: 'xml', label: 'Android XML', exts: ['xml'] },\n  { id: 'python', label: 'Python', exts: ['py'] },\n  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },\n  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },\n];\nconst LANG_IDS = LANGS.map(l => l.id);\nconst langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;\nconst FILES = { max: 6, code: 8000, total: 24000 };\nconst FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;\n// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.\nfunction cleanFiles(lang, files) {\n  if (!LANG_IDS.includes(lang)) return null;\n  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);\n  if (list === null) return null;\n  if (lang === 'web') return list.length ? null : [];\n  const exts = LANGS.find(l => l.id === lang).exts;\n  if (list.length < 1 || list.length > FILES.max) return null;\n  const seen = new Set(); const out = []; let total = 0;\n  for (const f of list) {\n    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;\n    const name = f.name.trim(), code = f.code.replace(/\\r\\n?/g, '\\n');\n    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;\n    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';\n    if (!exts.includes(ext)) return null;\n    if (seen.has(name.toLowerCase())) return null;\n    seen.add(name.toLowerCase());\n    if (!code.trim() || code.length > FILES.code || code.includes('\\0')) return null;\n    total += code.length;\n    out.push({ name, code });\n  }\n  return total > FILES.total ? null : out;\n}\nfunction parseFiles(s) {\n  if (Array.isArray(s)) return s;\n  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }\n}\n\n// ---------- JavaScript ----------\n// Scripts only ever run inside <iframe sandbox=\"allow-scripts\"> (no same-origin) under a CSP with no network,\n// so this list is a quality gate and a first filter for the reviewer, not the security boundary.\nconst JS_RULES = [\n  [/\\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],\n  [/\\b(localStorage|sessionStorage|indexedDB|caches|cookie)\\b/, 'storage or cookies'],\n  [/\\b(eval|Function|Proxy|Reflect)\\b|\\bset(Timeout|Interval)\\s*\\(\\s*['\"`]/, 'eval, Function or code in a string'],\n  [/\\b(location|history|navigator)\\s*[.=\\[]|\\b(window|self|globalThis|document|top|parent|frames|opener)\\s*\\.\\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\\b|(?<![.\\w])open\\s*\\(|\\bpostMessage\\b|\\bsrcdoc\\b/, 'navigation, popups or messaging with the page'],\n  [/\\b(window|self|globalThis|document|top|parent)\\s*\\[|(\\.|\\[\\s*['\"`])\\s*constructor\\b|__proto__|__defineGetter__|__defineSetter__|\\bcreateContextualFragment\\b|\\bdocument\\s*\\.\\s*write/, 'a way to reach hidden browser features'],\n  [/\\[\\s*['\"`]\\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\\s*['\"`]\\s*\\]/, 'a way to reach hidden browser features', true],\n  [/\\bimport\\s*[(\\s{*'\"]|\\bexport\\s/, 'import or export'],\n  [/<\\/script|<!\\-\\-/i, 'a closing script tag or an HTML comment opener'],\n];\n// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.\nfunction jsProblem(js) {\n  const j = String(js ?? '');\n  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';\n  const nc = j.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/(^|[^:\\\\])\\/\\/.*$/gm, '$1');\n  const bare = nc.replace(/'(?:[^'\\\\\\n]|\\\\.)*'|\"(?:[^\"\\\\\\n]|\\\\.)*\"/g, \"''\");\n  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;\n  if (/\\\\/.test(bare)) return 'escape sequences outside of text';\n  return '';\n}\nconst okJs = js => jsProblem(js) === '';\n\n// ---------- HTML ----------\nconst HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));\nconst SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));\nconst VOID = new Set(['br', 'hr', 'img', 'input']);\nconst ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));\nconst SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));\nconst ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;\nconst DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\\b[\\s\\S]*?<\\/\\1\\s*>/gi;\nconst TAG_RE = /<\!--[\\s\\S]*?-->|<(\\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:\"[^\"]*\"|'[^']*'|[^'\">])*)>/g;\nconst ATTR_RE = /([^\\s\"'<>\\/=]+)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+)))?/g;\n\nconst text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');\n\nfunction cleanAttrs(raw) {\n  let out = '';\n  for (const m of raw.matchAll(ATTR_RE)) {\n    const k = m[1].toLowerCase();\n    const v = m[2] ?? m[3] ?? m[4] ?? '';\n    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);\n    if (k.startsWith('on')) ok = false;\n    else if (k === 'href') ok = /^#[\\w-]*$/.test(v);\n    else if (k === 'src') ok = /^data:image\\/(png|jpe?g|gif|webp|svg\\+xml)[;,]/i.test(v);\n    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());\n    else if (k === 'style') ok = !v.includes('&') && okCss(v);\n    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);\n    if (!ok) continue;\n    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}=\"${v.replace(/\"/g, '&quot;').replace(/</g, '&lt;')}\"`;\n  }\n  return out;\n}\n\n// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.\nfunction cleanHtml(input) {\n  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');\n  let out = '', last = 0, m;\n  TAG_RE.lastIndex = 0;\n  while ((m = TAG_RE.exec(s))) {\n    out += text(s.slice(last, m.index));\n    last = m.index + m[0].length;\n    if (m[0].startsWith('<\!--')) continue;\n    const closing = m[1] === '/', name = m[2].toLowerCase();\n    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;\n    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }\n    out += `<${name}${cleanAttrs(m[3])}${/\\/\\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;\n  }\n  return (out + text(s.slice(last))).trim();\n}\n\n// The document shown inside <iframe sandbox>. The CSP is the real protection.\n// Pass `j` only for an iframe that has sandbox=\"allow-scripts\" (see sandboxFor). Without it no script is added or allowed.\nfunction doc(h, c, j) {\n  const css = okCss(c) ? String(c || '') : '';\n  const js = j && okJs(j) ? String(j) : '';\n  return '<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src \\'none\\'; style-src \\'unsafe-inline\\'; ' + (js ? 'script-src \\'unsafe-inline\\'; ' : '') + 'img-src data:; base-uri \\'none\\'; form-action \\'none\\'\">' +\n    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '<\/script>' : '');\n}\n// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.\nconst sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');\n\n// ---------- Gauge ----------\n// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it\n// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).\n// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.\nconst GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];\nfunction gaugeAngle(v) {\n  const d = Math.max(0, Math.min(100, +v || 0)) * 5;\n  let j = 1;\n  while (j < 6 && d > GL[j]) j++;\n  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);\n}\nfunction gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {\n  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';\n  let ticks = '';\n  for (let n = 0; n <= 50; n++) {\n    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;\n    ticks += `<line x1=\"${(118 + 85 * s).toFixed(2)}\" y1=\"${(118 + 85 * o).toFixed(2)}\" x2=\"${(118 + r2 * s).toFixed(2)}\" y2=\"${(118 + r2 * o).toFixed(2)}\" stroke=\"${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}\" stroke-width=\"${major ? 2 : 1.2}\" stroke-linecap=\"round\"/>`;\n  }\n  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x=\"${x}\" y=\"${y}\">${t}</text>`).join('');\n  const safeId = String(id).replace(/[^\\w-]/g, '');\n  return `<div class=\"gauge-housing\" style=\"--c:${c}\"><div class=\"gauge-bezel\"><div class=\"gauge-face\"><svg class=\"gauge-svg\" viewBox=\"0 0 236 236\" aria-hidden=\"true\"><defs><filter id=\"gf-${safeId}\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feGaussianBlur stdDeviation=\"2.5\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter></defs><circle cx=\"118\" cy=\"118\" r=\"102\" fill=\"none\" stroke=\"#dde2e9\" stroke-width=\"1\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"#e1e5eb\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"${c}\" stroke-width=\"6\" stroke-linecap=\"round\" filter=\"url(#gf-${safeId})\" stroke-dasharray=\"428\" stroke-dashoffset=\"${(428 * (1 - f)).toFixed(1)}\"/><g>${ticks}</g><g font-family=\"ui-monospace, Menlo, Consolas, monospace\" font-size=\"9\" fill=\"#8a919c\" text-anchor=\"middle\">${nums}</g></svg><div class=\"needle-assembly\" style=\"transform:rotate(${a.toFixed(1)}deg)\"><div class=\"needle-blade\"></div></div><div class=\"needle-cap\"></div><div class=\"gauge-readout\"><div class=\"readout-mode\">${esc(label)}</div><div><span class=\"readout-value\">${v}</span><span class=\"readout-unit\">${esc(unit)}</span></div></div><div class=\"gauge-glass\"></div></div></div></div>`;\n}\n\n// ---------- Account sync ----------\n// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.\nconst SYNC = { ids: 2000, bytes: 120000 };\nconst SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;\nconst GH_RE = /^[a-z\\d](?:[a-z\\d]|-(?=[a-z\\d])){0,38}$/i;\nfunction cleanSync(d) {\n  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;\n  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);\n  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, n) : '');\n  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};\n  const web = t(m.web, 80);\n  return {\n    liked: ids(d.liked), saved: ids(d.saved),\n    me: {\n      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),\n      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',\n      web: /[\\s<>\"'`\\\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,\n      hint: m.hint !== false, calm: m.calm === true,\n    },\n  };\n}\n\n// Admin review queue. The key lives in sessionStorage only (cleared when the tab closes).\n\nconst $ = s => document.querySelector(s);\nconst mem = {};\nconst ss = { get: k => { try { return sessionStorage.getItem(k) || ''; } catch { return mem[k] || ''; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { mem[k] = v; } } };\n$('#key').value = ss.get('munari.admin');\nlet tab = 'pending';\n\nconst call = (path, opts = {}) => fetch(path, { ...opts, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + $('#key').value.trim() } });\n\n// Other-language components: show the stored source as plain text (never rendered or run).\nfunction srcFiles(c) {\n  const files = c.lang && c.lang !== 'web' ? parseFiles(c.files) : [];\n  if (!files.length) return '';\n  return el('div', { className: 'js' },\n    el('p', { className: 'hd' }, `Language: ${langLabel(c.lang)}. Source is shown as text and never run.`),\n    el('pre', {}, files.map(f => `/* ===== ${f.name} ===== */\\n${f.code}`).join('\\n\\n')));\n}\n\nfunction el(tag, props = {}, ...kids) {\n  const n = Object.assign(document.createElement(tag), props);\n  n.append(...kids);\n  return n;\n}\n\n// Pending items can be approved or rejected, approved ones can still be rejected, rejected ones can be approved.\nconst ACTIONS = { pending: ['approve', 'reject'], approved: ['reject'], rejected: ['approve'] };\n\nfunction item(c) {\n  const frame = el('iframe', { title: c.name });\n  frame.setAttribute('sandbox', '');\n  frame.srcdoc = doc(c.html, c.css);            // the script is never run until the reviewer asks\n  const script = c.js ? el('div', { className: 'js' },\n    el('p', { className: 'hd' }, okJs(c.js) ? 'Contains JavaScript. Read it, then approve only if it is just an animation.' : 'Contains JavaScript that fails the safety check. Reject it.'),\n    el('pre', {}, c.js),\n    okJs(c.js) ? el('button', { className: 'btn', onclick: () => { frame.setAttribute('sandbox', 'allow-scripts'); frame.srcdoc = doc(c.html, c.css, c.js); } }, 'Run script in the sandbox') : '') : '';\n  const reason = el('input', { placeholder: 'Reason (optional)', maxLength: 200 });\n  const act = action => async () => {\n    const r = await call('/api/admin/review', { method: 'POST', body: JSON.stringify({ id: c.id, action, reason: reason.value }) });\n    if (r.ok) { card.remove(); refresh(false); } else $('#msg').textContent = 'Action failed (' + r.status + ')';\n  };\n  const btn = { approve: el('button', { className: 'btn ok', onclick: act('approve') }, 'Approve'), reject: el('button', { className: 'btn no', onclick: act('reject') }, 'Reject') };\n  const card = el('article', { className: 'card' },\n    el('div', { className: 'pv' }, frame),\n    script,\n    srcFiles(c),\n    el('div', { className: 'cm' }, el('div', {}, el('b', {}, c.name), el('small', {}, `${c.cat} · ${word(c.v)}`)), el('span', { className: 'ring' }, String(c.v))),\n    el('a', { className: 'by', href: '/profile/user/' + encodeURIComponent(c.username) }, '@' + c.username),\n    el('p', { className: 'hd' }, [c.descr, c.tags && '#' + c.tags.split(',').join(' #'), c.status === 'rejected' && c.reason && 'Rejected: ' + c.reason].filter(Boolean).join(' · ')),\n    reason,\n    el('div', { className: 'acts' }, ...ACTIONS[tab].map(a => btn[a]), el('button', { className: 'del', onclick: act('delete') }, 'Delete')));\n  return card;\n}\n\n// The dial shows what share of everything submitted is still waiting for review.\nfunction paint(counts) {\n  const total = counts.pending + counts.approved + counts.rejected;\n  $('#gw').innerHTML = gauge(total ? Math.round(counts.pending / total * 100) : 0, 'hero', 'PENDING');\n  $('#cnt').textContent = `${counts.pending} pending`;\n  for (const k of ['pending', 'approved', 'rejected']) { $('#n-' + k).textContent = counts[k]; $('#t-' + k).textContent = counts[k]; }\n}\n\nasync function refresh(showErr = true) {\n  const r = await call('/api/admin/queue?status=' + tab);\n  if (!r.ok) { if (showErr) { const d = await r.json().catch(() => ({})); $('#msg').textContent = r.status === 429 ? `Too many wrong keys. Try again in ${Math.max(1, Math.ceil((d.retry_after || 600) / 60))} min.` : r.status === 403 ? 'Wrong key. This network is now locked for 10 minutes.' : 'Could not load (' + r.status + ')'; } return; }\n  const d = await r.json();\n  ss.set('munari.admin', $('#key').value.trim());\n  $('#msg').textContent = '';\n  $('#keybox').hidden = true;\n  $('#tabs').hidden = false;\n  paint(d.counts);\n  $('#q').replaceChildren(...d.items.map(item));\n}\n\nfor (const b of document.querySelectorAll('#tabs .pill')) {\n  b.onclick = () => {\n    tab = b.dataset.s;\n    for (const x of document.querySelectorAll('#tabs .pill')) x.classList.toggle('on', x === b);\n    refresh();\n  };\n}\n$('#load').onclick = () => refresh();\nif ($('#key').value) refresh(false);\n})();","browse":"(()=>{// Shared by the Worker, the browser (public/assets/*.js) and the tests.\n// Plain ES module, no dependencies, no DOM access.\n\nconst CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];\nconst USER_RE = /^[a-z0-9_-]{3,24}$/;\nconst RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);\nconst LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };\n\n// Search text from the URL: control characters removed, spaces collapsed, at most 40 characters.\nconst cleanQuery = x => String(x ?? '').replace(/[\\u0000-\\u001f\\u007f]/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 40);\n\n// Tags: lowercase words, deduplicated, at most LIMITS.tags. Returns a comma-joined string.\nfunction cleanTags(x) {\n  const list = Array.isArray(x) ? x : String(x ?? '').split(',');\n  const out = [];\n  for (const t of list) {\n    const w = String(t).toLowerCase().trim().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, LIMITS.tag);\n    if (w && !out.includes(w)) out.push(w);\n    if (out.length >= LIMITS.tags) break;\n  }\n  return out.join(',');\n}\n\n// Same colour scale as the app's intensity ring: green (calm) to red (loud).\nconst ringColor = v => `hsl(${Math.round(130 - (Number(v) || 0) * 1.2)} 70% 45%)`;\nconst word = v => (v < 30 ? 'Calm' : v < 55 ? 'Mild' : v < 75 ? 'Bold' : 'Loud');\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\n// ---------- CSS ----------\n// Allow-list approach: only a few at-rules, no escapes, no remote or odd URLs.\nfunction okCss(css) {\n  const c = String(css ?? '').replace(/\\/\\*[\\s\\S]*?\\*\\//g, '');\n  if (/[\\\\<]/.test(c)) return false;\n  if (/@(?!(media|supports|keyframes|-webkit-keyframes)\\b)/i.test(c)) return false;\n  if (/expression\\s*\\(|javascript:|vbscript:|behavior\\s*:|-moz-binding|image-set\\s*\\(|element\\s*\\(|cross-fade\\s*\\(|\\bsrc\\s*\\(/i.test(c)) return false;\n  if (/url\\s*\\(\\s*['\"]?(?!data:image\\/|#)/i.test(c)) return false;\n  return true;\n}\n\n// ---------- Languages and source files ----------\n// A component is always a safe HTML/CSS(/JS) preview. For other languages the source is stored beside it as text:\n// it is never run, never rendered as HTML, and only shown with textContent or written into a zip.\nconst LANGS = [\n  { id: 'web', label: 'HTML / CSS / JS', exts: [] },\n  { id: 'react', label: 'React', exts: ['jsx', 'tsx', 'js', 'ts', 'css'] },\n  { id: 'vue', label: 'Vue', exts: ['vue', 'js', 'ts', 'css'] },\n  { id: 'svelte', label: 'Svelte', exts: ['svelte', 'js', 'ts', 'css'] },\n  { id: 'angular', label: 'Angular', exts: ['ts', 'html', 'css', 'scss'] },\n  { id: 'tailwind', label: 'Tailwind', exts: ['html', 'css', 'js'] },\n  { id: 'webcomponent', label: 'Web Component', exts: ['js', 'ts', 'html', 'css'] },\n  { id: 'swift', label: 'Swift / SwiftUI', exts: ['swift'] },\n  { id: 'kotlin', label: 'Kotlin / Compose', exts: ['kt'] },\n  { id: 'flutter', label: 'Flutter / Dart', exts: ['dart'] },\n  { id: 'xml', label: 'Android XML', exts: ['xml'] },\n  { id: 'python', label: 'Python', exts: ['py'] },\n  { id: 'csharp', label: 'Unity / C#', exts: ['cs'] },\n  { id: 'other', label: 'Other', exts: ['txt', 'md', 'json'] },\n];\nconst LANG_IDS = LANGS.map(l => l.id);\nconst langLabel = id => (LANGS.find(l => l.id === id) || LANGS[0]).label;\nconst FILES = { max: 6, code: 8000, total: 24000 };\nconst FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;\n// Returns the cleaned list, [] for the plain web language, or null when anything is wrong.\nfunction cleanFiles(lang, files) {\n  if (!LANG_IDS.includes(lang)) return null;\n  const list = Array.isArray(files) ? files : (files == null || files === '' ? [] : null);\n  if (list === null) return null;\n  if (lang === 'web') return list.length ? null : [];\n  const exts = LANGS.find(l => l.id === lang).exts;\n  if (list.length < 1 || list.length > FILES.max) return null;\n  const seen = new Set(); const out = []; let total = 0;\n  for (const f of list) {\n    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || typeof f.code !== 'string') return null;\n    const name = f.name.trim(), code = f.code.replace(/\\r\\n?/g, '\\n');\n    if (!FILE_NAME.test(name) || name.includes('..') || name.endsWith('.')) return null;\n    const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';\n    if (!exts.includes(ext)) return null;\n    if (seen.has(name.toLowerCase())) return null;\n    seen.add(name.toLowerCase());\n    if (!code.trim() || code.length > FILES.code || code.includes('\\0')) return null;\n    total += code.length;\n    out.push({ name, code });\n  }\n  return total > FILES.total ? null : out;\n}\nfunction parseFiles(s) {\n  if (Array.isArray(s)) return s;\n  try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }\n}\n\n// ---------- JavaScript ----------\n// Scripts only ever run inside <iframe sandbox=\"allow-scripts\"> (no same-origin) under a CSP with no network,\n// so this list is a quality gate and a first filter for the reviewer, not the security boundary.\nconst JS_RULES = [\n  [/\\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],\n  [/\\b(localStorage|sessionStorage|indexedDB|caches|cookie)\\b/, 'storage or cookies'],\n  [/\\b(eval|Function|Proxy|Reflect)\\b|\\bset(Timeout|Interval)\\s*\\(\\s*['\"`]/, 'eval, Function or code in a string'],\n  [/\\b(location|history|navigator)\\s*[.=\\[]|\\b(window|self|globalThis|document|top|parent|frames|opener)\\s*\\.\\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\\b|(?<![.\\w])open\\s*\\(|\\bpostMessage\\b|\\bsrcdoc\\b/, 'navigation, popups or messaging with the page'],\n  [/\\b(window|self|globalThis|document|top|parent)\\s*\\[|(\\.|\\[\\s*['\"`])\\s*constructor\\b|__proto__|__defineGetter__|__defineSetter__|\\bcreateContextualFragment\\b|\\bdocument\\s*\\.\\s*write/, 'a way to reach hidden browser features'],\n  [/\\[\\s*['\"`]\\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\\s*['\"`]\\s*\\]/, 'a way to reach hidden browser features', true],\n  [/\\bimport\\s*[(\\s{*'\"]|\\bexport\\s/, 'import or export'],\n  [/<\\/script|<!\\-\\-/i, 'a closing script tag or an HTML comment opener'],\n];\n// First reason a script is refused, or '' when it is fine. Strings are blanked first so words inside text do not count.\nfunction jsProblem(js) {\n  const j = String(js ?? '');\n  if (j.length > LIMITS.js) return 'longer than ' + LIMITS.js + ' characters';\n  const nc = j.replace(/\\/\\*[\\s\\S]*?\\*\\//g, '').replace(/(^|[^:\\\\])\\/\\/.*$/gm, '$1');\n  const bare = nc.replace(/'(?:[^'\\\\\\n]|\\\\.)*'|\"(?:[^\"\\\\\\n]|\\\\.)*\"/g, \"''\");\n  for (const [re, why, raw] of JS_RULES) if (re.test(raw || why.startsWith('a closing script') ? nc : bare)) return why;\n  if (/\\\\/.test(bare)) return 'escape sequences outside of text';\n  return '';\n}\nconst okJs = js => jsProblem(js) === '';\n\n// ---------- HTML ----------\nconst HTML_TAGS = new Set('a abbr article aside b blockquote br button canvas caption code details div em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i img input kbd label legend li main mark meter nav ol optgroup option output p pre progress q s section select small span strong sub summary sup table tbody td textarea tfoot th thead time tr u ul'.split(' '));\nconst SVG_TAGS = new Set('svg g path circle ellipse rect line polyline polygon defs lineargradient radialgradient stop clippath mask pattern text tspan title desc animate animatetransform animatemotion set'.split(' '));\nconst VOID = new Set(['br', 'hr', 'img', 'input']);\nconst ATTRS = new Set('class id title role lang dir tabindex alt type value placeholder name for checked disabled selected readonly min max step rows cols colspan rowspan width height open label datetime low high optimum'.split(' '));\nconst SVG_ATTRS = new Set('viewbox fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset d cx cy r rx ry x y x1 x2 y1 y2 points transform opacity fill-opacity stroke-opacity fill-rule clip-rule offset stop-color stop-opacity gradientunits gradienttransform preserveaspectratio xmlns clip-path mask id attributename values from to by dur begin end repeatcount repeatdur keytimes keysplines keypoints calcmode additive accumulate restart path rotate text-anchor font-size font-family font-weight letter-spacing dominant-baseline patternunits patterntransform vector-effect'.split(' '));\nconst ANIM_TARGETS = /^(r|rx|ry|cx|cy|x|y|x1|x2|y1|y2|width|height|opacity|fill|stroke|stroke-width|stroke-dasharray|stroke-dashoffset|fill-opacity|stroke-opacity|transform|d|points|offset|stop-color|stop-opacity|visibility|display|font-size|letter-spacing|stdDeviation)$/i;\nconst DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|frameset|applet|math|foreignobject)\\b[\\s\\S]*?<\\/\\1\\s*>/gi;\nconst TAG_RE = /<\!--[\\s\\S]*?-->|<(\\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:\"[^\"]*\"|'[^']*'|[^'\">])*)>/g;\nconst ATTR_RE = /([^\\s\"'<>\\/=]+)(?:\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+)))?/g;\n\nconst text = t => t.replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;').replace(/</g, '&lt;');\n\nfunction cleanAttrs(raw) {\n  let out = '';\n  for (const m of raw.matchAll(ATTR_RE)) {\n    const k = m[1].toLowerCase();\n    const v = m[2] ?? m[3] ?? m[4] ?? '';\n    let ok = ATTRS.has(k) || SVG_ATTRS.has(k) || /^(aria|data)-[a-z0-9_-]+$/.test(k);\n    if (k.startsWith('on')) ok = false;\n    else if (k === 'href') ok = /^#[\\w-]*$/.test(v);\n    else if (k === 'src') ok = /^data:image\\/(png|jpe?g|gif|webp|svg\\+xml)[;,]/i.test(v);\n    else if (k === 'attributename') ok = ANIM_TARGETS.test(v.trim());\n    else if (k === 'style') ok = !v.includes('&') && okCss(v);\n    else if (SVG_ATTRS.has(k) && !ATTRS.has(k)) ok = okCss(v);\n    if (!ok) continue;\n    out += m[2] === undefined && m[3] === undefined && m[4] === undefined ? ` ${k}` : ` ${k}=\"${v.replace(/\"/g, '&quot;').replace(/</g, '&lt;')}\"`;\n  }\n  return out;\n}\n\n// Rebuilds the markup from an allow-list. Anything unknown is dropped or escaped.\nfunction cleanHtml(input) {\n  const s = String(input ?? '').slice(0, LIMITS.html).replace(DROP_WITH_CONTENT, '');\n  let out = '', last = 0, m;\n  TAG_RE.lastIndex = 0;\n  while ((m = TAG_RE.exec(s))) {\n    out += text(s.slice(last, m.index));\n    last = m.index + m[0].length;\n    if (m[0].startsWith('<\!--')) continue;\n    const closing = m[1] === '/', name = m[2].toLowerCase();\n    if (!HTML_TAGS.has(name) && !SVG_TAGS.has(name)) continue;\n    if (closing) { if (!VOID.has(name)) out += `</${name}>`; continue; }\n    out += `<${name}${cleanAttrs(m[3])}${/\\/\\s*$/.test(m[3]) && !HTML_TAGS.has(name) ? ' /' : ''}>`;\n  }\n  return (out + text(s.slice(last))).trim();\n}\n\n// The document shown inside <iframe sandbox>. The CSP is the real protection.\n// Pass `j` only for an iframe that has sandbox=\"allow-scripts\" (see sandboxFor). Without it no script is added or allowed.\nfunction doc(h, c, j) {\n  const css = okCss(c) ? String(c || '') : '';\n  const js = j && okJs(j) ? String(j) : '';\n  return '<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"default-src \\'none\\'; style-src \\'unsafe-inline\\'; ' + (js ? 'script-src \\'unsafe-inline\\'; ' : '') + 'img-src data:; base-uri \\'none\\'; form-action \\'none\\'\">' +\n    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '<\/script>' : '');\n}\n// The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.\nconst sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');\n\n// ---------- Gauge ----------\n// The app's skeuomorphic dial, as markup. Used by the Worker pages and by browser scripts that redraw it\n// (add form slider, admin counts). `id` must be unique per gauge on a page (it names an SVG filter).\n// Needle angle: v (0-100) is stretched over the dial's uneven scale, same as app/munari.html.\nconst GL = [0, 50, 100, 200, 300, 400, 500], GA = [-128, -87, -39, 0, 39, 87, 128];\nfunction gaugeAngle(v) {\n  const d = Math.max(0, Math.min(100, +v || 0)) * 5;\n  let j = 1;\n  while (j < 6 && d > GL[j]) j++;\n  return GA[j - 1] + (GA[j] - GA[j - 1]) * (d - GL[j - 1]) / (GL[j] - GL[j - 1]);\n}\nfunction gauge(value, id = 'g', label = 'INTENSITY', unit = '%') {\n  const v = Math.max(0, Math.min(100, Math.round(+value || 0))), a = gaugeAngle(v), f = (a + 129) / 258, c = '#b4d94a';\n  let ticks = '';\n  for (let n = 0; n <= 50; n++) {\n    const d = (-129 + n * 5.16) * Math.PI / 180, s = Math.sin(d), o = -Math.cos(d), major = n % 10 === 0, r2 = major ? 78 : 82;\n    ticks += `<line x1=\"${(118 + 85 * s).toFixed(2)}\" y1=\"${(118 + 85 * o).toFixed(2)}\" x2=\"${(118 + r2 * s).toFixed(2)}\" y2=\"${(118 + r2 * o).toFixed(2)}\" stroke=\"${n / 50 <= f + 1e-9 ? c : '#cdd3dc'}\" stroke-width=\"${major ? 2 : 1.2}\" stroke-linecap=\"round\"/>`;\n  }\n  const nums = [['0', 54, 168], ['10', 41, 114], ['20', 72, 62], ['40', 118, 45], ['60', 164, 62], ['80', 194, 114], ['100', 182, 168]].map(([t, x, y]) => `<text x=\"${x}\" y=\"${y}\">${t}</text>`).join('');\n  const safeId = String(id).replace(/[^\\w-]/g, '');\n  return `<div class=\"gauge-housing\" style=\"--c:${c}\"><div class=\"gauge-bezel\"><div class=\"gauge-face\"><svg class=\"gauge-svg\" viewBox=\"0 0 236 236\" aria-hidden=\"true\"><defs><filter id=\"gf-${safeId}\" x=\"-20%\" y=\"-20%\" width=\"140%\" height=\"140%\"><feGaussianBlur stdDeviation=\"2.5\" result=\"blur\"/><feMerge><feMergeNode in=\"blur\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter></defs><circle cx=\"118\" cy=\"118\" r=\"102\" fill=\"none\" stroke=\"#dde2e9\" stroke-width=\"1\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"#e1e5eb\" stroke-width=\"6\" stroke-linecap=\"round\"/><path d=\"M 43 179 A 94 94 0 1 1 193 179\" fill=\"none\" stroke=\"${c}\" stroke-width=\"6\" stroke-linecap=\"round\" filter=\"url(#gf-${safeId})\" stroke-dasharray=\"428\" stroke-dashoffset=\"${(428 * (1 - f)).toFixed(1)}\"/><g>${ticks}</g><g font-family=\"ui-monospace, Menlo, Consolas, monospace\" font-size=\"9\" fill=\"#8a919c\" text-anchor=\"middle\">${nums}</g></svg><div class=\"needle-assembly\" style=\"transform:rotate(${a.toFixed(1)}deg)\"><div class=\"needle-blade\"></div></div><div class=\"needle-cap\"></div><div class=\"gauge-readout\"><div class=\"readout-mode\">${esc(label)}</div><div><span class=\"readout-value\">${v}</span><span class=\"readout-unit\">${esc(unit)}</span></div></div><div class=\"gauge-glass\"></div></div></div></div>`;\n}\n\n// ---------- Account sync ----------\n// What a signed-in person may store on the server: liked and saved ids plus a small profile. Nothing else is kept.\nconst SYNC = { ids: 2000, bytes: 120000 };\nconst SYNC_ID = /^[a-z][a-z0-9]{0,23}$/;\nconst GH_RE = /^[a-z\\d](?:[a-z\\d]|-(?=[a-z\\d])){0,38}$/i;\nfunction cleanSync(d) {\n  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;\n  const ids = a => (Array.isArray(a) ? [...new Set(a.filter(x => typeof x === 'string' && SYNC_ID.test(x)))].slice(0, SYNC.ids) : []);\n  const t = (x, n) => (typeof x === 'string' ? x.replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim().slice(0, n) : '');\n  const m = d.me && typeof d.me === 'object' && !Array.isArray(d.me) ? d.me : {};\n  const web = t(m.web, 80);\n  return {\n    liked: ids(d.liked), saved: ids(d.saved),\n    me: {\n      name: t(m.name, 20), role: t(m.role, 40), bio: t(m.bio, 120), loc: t(m.loc, 30),\n      gh: GH_RE.test(t(m.gh, 39)) ? t(m.gh, 39) : '',\n      web: /[\\s<>\"'`\\\\]/.test(web) || /^(javascript|data|vbscript):/i.test(web) ? '' : web,\n      hint: m.hint !== false, calm: m.calm === true,\n    },\n  };\n}\n\n// Explorer behaviour: live filter, Enter to search the whole gallery, and the component sheet\n// (large preview with the dial, View code, Copy code). Everything is built with textContent or\n// iframe srcdoc, so a submitted component can never run on this page.\n\n// Navigation goes through window.__go when present so the zero-install preview keeps working.\nconst go = u => (window.__go || (x => { location.href = x; }))(u);\nconst $ = id => document.getElementById(id);\n\n// Copy text, or select it when the clipboard is blocked so the person can copy by hand.\nasync function copyText(text, node, done) {\n  try {\n    await navigator.clipboard.writeText(text);\n    done('Copied');\n  } catch {\n    const r = document.createRange();\n    r.selectNodeContents(node);\n    const s = getSelection();\n    s.removeAllRanges();\n    s.addRange(r);\n    done('Selected');\n  }\n}\n\nconst box = $('q');\nif (box) {\n  const cards = [...document.querySelectorAll('.xc')];\n  let lang = '';\n  const apply = () => {\n    const t = box.value.trim().toLowerCase();\n    let n = 0;\n    for (const c of cards) {\n      const hit = (!t || c.dataset.t.includes(t)) && (!lang || c.dataset.lang === lang);\n      c.hidden = !hit;\n      if (hit) n++;\n    }\n    const none = $('nomatch');\n    if (none) none.hidden = n > 0;\n  };\n  box.addEventListener('input', apply);\n  const chips = [...document.querySelectorAll('#langs [data-lang]')];\n  for (const b of chips) b.addEventListener('click', () => { lang = b.dataset.lang; for (const x of chips) x.classList.toggle('on', x === b); apply(); });\n  box.addEventListener('keydown', e => {\n    if (e.key !== 'Enter') return;\n    const p = new URLSearchParams();\n    if (box.dataset.cat) p.set('cat', box.dataset.cat);\n    if (box.value.trim()) p.set('q', box.value.trim());\n    const s = p.toString();\n    go('/' + (s ? '?' + s : ''));\n  });\n}\n\nconst sheet = $('sheet');\nif (sheet) {\n  const back = $('back'), pre = $('spre');\n  let src = '';\n  const close = () => {\n    sheet.classList.remove('on');\n    back.classList.remove('on');\n    sheet.setAttribute('aria-hidden', 'true');\n    $('sf').srcdoc = '';\n  };\n  const open = card => {\n    const v = Number(card.dataset.v) || 0;\n    src = card.querySelector('.src').textContent;\n    $('sn').textContent = card.querySelector('.xn').textContent;\n    $('sl').textContent = card.querySelector('.xl').textContent + ' · @' + card.dataset.user;\n    $('sg').innerHTML = gauge(v, 'sheet', 'INTENSITY');\n    $('sf').setAttribute('sandbox', card.querySelector('iframe').getAttribute('sandbox') || '');\n    $('sf').srcdoc = card.querySelector('iframe').srcdoc;\n    $('su').href = '/profile/user/' + encodeURIComponent(card.dataset.user);\n    pre.hidden = true;\n    pre.textContent = src;\n    $('sc').textContent = 'View code';\n    $('scp').textContent = 'Copy code';\n    sheet.classList.add('on');\n    back.classList.add('on');\n    sheet.setAttribute('aria-hidden', 'false');\n  };\n  for (const c of document.querySelectorAll('.xc')) {\n    c.addEventListener('click', () => open(c));\n    c.addEventListener('keydown', e => {\n      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(c); }\n    });\n  }\n  back.addEventListener('click', close);\n  $('sx').addEventListener('click', close);\n  addEventListener('keydown', e => { if (e.key === 'Escape') close(); });\n  $('sc').addEventListener('click', () => {\n    pre.hidden = !pre.hidden;\n    $('sc').textContent = pre.hidden ? 'View code' : 'Hide code';\n  });\n  $('scp').addEventListener('click', () => copyText(src, pre, t => {\n    $('scp').textContent = t;\n    setTimeout(() => { $('scp').textContent = 'Copy code'; }, 1600);\n  }));\n}\n\n// Profile page still uses the older cards with a Copy button under \"View code\".\nfor (const b of document.querySelectorAll('.cp')) {\n  b.onclick = () => copyText(b.nextElementSibling.textContent, b.nextElementSibling, t => {\n    b.textContent = t;\n    setTimeout(() => { b.textContent = 'Copy'; }, 1600);\n  });\n}\n})();"};
+const DEMO=[["Pill toggle","Controls",35,"<div class=\"t\"><i></i></div>",".t{width:64px;height:34px;border-radius:17px;background:#3d7ff5;padding:4px}.t i{display:block;width:26px;height:26px;border-radius:50%;background:#fff;margin-left:30px}"],["Soft button","Buttons",55,"<button class=\"b\">Continue</button>",".b{border:0;border-radius:22px;padding:12px 26px;font:700 15px Arial;color:#fff;background:linear-gradient(#5492ff,#2b68d9);box-shadow:0 3px 0 #1b52b8}"],["Status chip","Feedback",20,"<span class=\"c\">● Online</span>",".c{padding:6px 14px;border-radius:14px;background:#e6f7ec;color:#1b7a3d;font:600 13px Arial}"]];
+const ENV={ADMIN_KEY:'preview-admin-key-1234'};
+const BASE='https://munari.preview',KEY='munari.preview.v1';
+let saved=null;try{saved=JSON.parse(localStorage.getItem(KEY))}catch{}
+const store=memStore(saved||{users:{},comps:[],rates:{}},s=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch{}});
+const frame=document.getElementById('f'),bar=document.getElementById('u');
+async function seed(){
+  if(store.state.comps.length)return;
+  const now=Date.now();
+  for(const[i,d]of DEMO.entries()){
+    const c={id:'c'+String(i+1).padStart(12,'0'),username:'demo',name:d[0],cat:d[1],v:d[2],html:cleanHtml(d[3]),css:d[4],created_at:now-i*1000,status:'approved',reviewed_at:now,descr:'',tags:''};
+    if(i===0)await store.createUser({username:'demo',name:'Demo User',role:'Designer',bio:'Sample data created by the preview.',token_hash:'x',created_at:now},c);
+    else await store.addComponent(c,{name:'',role:'',bio:''},200);
+  }
+  // A few awaiting review, so the admin page has something to show.
+  for(const[i,d]of DEMO.entries()){
+    const c={id:'c'+String(i+11).padStart(12,'0'),username:'octocat',name:d[0],cat:d[1],v:d[2],html:cleanHtml(d[3]),css:d[4],created_at:now-5000-i*1000,status:'pending',reviewed_at:0,descr:'',tags:''};
+    if(i===0)await store.createUser({username:'octocat',name:'',role:'',bio:'',token_hash:'x',created_at:now},c);
+    else await store.addComponent(c,{name:'',role:'',bio:''},200,10);
+  }
+}
+function render(html){
+  html=html.replace(/<script type="module" src="\/assets\/(add|profile|admin|browse)\.js"><\/script>/g,(_,n)=>'<script>'+CLIENT[n].replace(/<\/script/gi,'<\\/script').replace(new RegExp('<!'+'--','g'),'<\\!--')+'<\/script>');
+  html=html.replace('<main>','<main><div class="demo">Demo · sample data only</div>');
+  html=html.replace('<head>','<head><script>window.fetch=(u,o)=>parent.__pf(u,o);window.__go=u=>parent.__nav(u)<\/script>');
+  frame.srcdoc=html;
+}
+async function nav(path){
+  bar.textContent=path;
+  render(await(await handle(new Request(BASE+path,{headers:{'cf-connecting-ip':'preview'}}),store,Date.now(),ENV)).text());
+}
+window.__nav=nav;
+window.__pf=(u,o={})=>handle(new Request(BASE+u,{...o,headers:{...(o.headers||{}),'cf-connecting-ip':'preview'}}),store,Date.now(),ENV);
+frame.addEventListener('load',()=>{
+  frame.contentDocument.addEventListener('click',e=>{
+    const a=e.target.closest&&e.target.closest('a'),h=a&&a.getAttribute('href');
+    if(h&&h[0]==='/'){e.preventDefault();nav(h)}
+  });
+});
+document.getElementById('home').onclick=()=>nav('/');
+document.getElementById('admin').onclick=()=>nav('/admin');
+document.getElementById('reset').onclick=()=>{try{localStorage.removeItem(KEY)}catch{}location.reload()};
+seed().then(()=>nav('/'));
+</script></body></html>
