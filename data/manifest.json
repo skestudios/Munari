@@ -1,12 +1,37 @@
 {
   "format": 1,
   "min_app": 1,
-  "version": 0,
-  "generated": "",
-  "total": 0,
+  "version": 1,
+  "generated": "2026-12-16T15:21:52.434Z",
+  "total": 5,
   "cursor": {
-    "at": 0,
-    "id": ""
+    "at": 1797434415176,
+    "id": "cad2c35c8539a"
   },
-  "shards": []
+  "shards": [
+    {
+      "cat": "Buttons",
+      "file": "shards/Buttons/0001.jsonl",
+      "count": 2,
+      "sha256": "da0b32ac77c4cad4f7967e000f70d5addfcef41a24720c17e2c210ff506e17c6"
+    },
+    {
+      "cat": "Tabs",
+      "file": "shards/Tabs/0001.jsonl",
+      "count": 1,
+      "sha256": "94c39c650532cbf71d07cdd1232debe2767a9deb14a528bae603f541be79bd7c"
+    },
+    {
+      "cat": "Dials",
+      "file": "shards/Dials/0001.jsonl",
+      "count": 1,
+      "sha256": "bd7582766275e069fc90886548d3573041cb4733904d03307e91f168cac096cc"
+    },
+    {
+      "cat": "Toggles",
+      "file": "shards/Toggles/0001.jsonl",
+      "count": 1,
+      "sha256": "7e503a877bac4ef824281e4c0b4cb00bd55e625695c765b1fded7bfe285aeda0"
+    }
+  ]
 }
