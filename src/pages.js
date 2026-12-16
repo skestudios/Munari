@@ -150,13 +150,13 @@ const SHEET = `<div class="back" id="back"></div><div class="sheet" id="sheet" r
 
 const SEARCH = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
 
-export function homePage(rows, { cat, q } = {}) {
+export function homePage(rows, { cat, q } = {}, cats = CATS) {
   const shown = rows.slice(0, LIMITS.page);
   const more = rows.length > LIMITS.page ? `<a class="by more" href="${browseUrl({ cat, q, before: rows[LIMITS.page - 1].created_at })}">Older components →</a>` : '';
   const filtered = !!(cat || q);
   const head = '<h2 class="xh">Explorer</h2>' +
     `<div class="srch">${SEARCH}<input id="q" type="search" maxlength="40" placeholder="Search components" aria-label="Search components" autocomplete="off" value="${esc(q || '')}" data-cat="${esc(cat || '')}"></div>` +
-    `<div class="cats">${[['All', undefined], ...CATS.map(c => [c, c])].map(([label, v]) => `<a class="cat${v === cat ? ' on' : ''}" href="${browseUrl({ cat: v, q })}">${esc(label)}</a>`).join('')}</div>`;
+    `<div class="cats">${[['All', undefined], ...cats.map(c => [c, c])].map(([label, v]) => `<a class="cat${v === cat ? ' on' : ''}" href="${browseUrl({ cat: v, q })}">${esc(label)}</a>`).join('')}</div>`;
   const used = [...new Set(shown.map(c => c.lang || 'web'))];
   const langs = used.length > 1 ? `<div class="cats" id="langs">${[['', 'All languages'], ...LANGS.filter(l => used.includes(l.id)).map(l => [l.id, l.label])].map(([id, label], i) => `<button type="button" class="cat${i ? '' : ' on'}" data-lang="${esc(id)}">${esc(label)}</button>`).join('')}</div>` : '';
   const empty = filtered ? '<div class="empty">No components match.<br>Try another word or category.<br><a class="by" href="/">Clear filters</a></div>' : '<div class="empty">No components yet.<br><a class="by" href="/add-component">Be the first to add one</a></div>';
@@ -181,13 +181,14 @@ export const adminPage = () => shell('Admin', `<div class="adm">` +
 
 export const notFoundPage = msg => shell('Not found', `<div class="empty">${esc(msg)}</div>`);
 
-export const addPage = (username = '') => shell('Add a component', panel('<h1>Add a component</h1>', 40, 'INTENSITY', 'Drag the slider to set how loud it is', [stat(CATS.length, 'Categories'), stat(LIMITS.perUser, 'Per person'), stat('CC0', 'Licence')], { gwId: 'gw' }) +
+export const addPage = (username = '', cats = CATS) => shell('Add a component', panel('<h1>Add a component</h1>', 40, 'INTENSITY', 'Drag the slider to set how loud it is', [stat(cats.length, 'Categories'), stat(LIMITS.perUser, 'Per person'), stat('CC0', 'Licence')], { gwId: 'gw' }) +
 `<div class="panel left form"><div class="tok" id="authbox"><div id="who" hidden>Signed in as <b id="whon"></b> · <button class="lnkbtn" id="out" type="button">Sign out</button></div>
 <div id="guest" hidden><b>Sign in to publish.</b> GitHub only confirms who you are. We never see your email or your repositories, and your username is your GitHub name.<a class="btn" id="signin" href="/auth/github?next=add" style="display:block;text-align:center;margin-top:10px">Sign in with GitHub</a></div></div>
 <div class="row"><label><span>Username</span><input id="username" maxlength="24" placeholder="e.g. octocat" autocomplete="off" value="${esc(username)}"></label>
 <label><span>Component name</span><input id="name" maxlength="${LIMITS.name}" placeholder="e.g. Pill toggle"></label></div>
-<div class="row"><label><span>Category</span><select id="cat">${CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
+<div class="row"><label><span>Category</span><select id="cat">${cats.map(c => `<option>${esc(c)}</option>`).join('')}<option value="+">+ Suggest a new category…</option></select></label>
 <label><span>Intensity · <b id="vo">40</b></span><input id="v" type="range" min="0" max="100" value="40"></label></div>
+<label id="newcatbox" hidden><span>New category (an admin must approve it)</span><input id="newcat" maxlength="24" placeholder="e.g. Scroll effects"></label>
 <label><span>Language</span><select id="lang">${LANGS.map(l => `<option value="${l.id}">${esc(l.label)}</option>`).join('')}</select></label>
 <div id="srcbox" hidden><h3 class="sh" id="srch">Your code</h3><p class="note">Add your source files (up to ${FILES.max}). They are saved and shown as text and are never run.</p><div id="srcfiles"></div><button type="button" class="btn" id="addfile">Add file</button><h3 class="sh">Live preview (HTML, CSS and JavaScript)</h3><p class="note">Plain code below that shows how your component looks in the gallery. Keep it matching your source above.</p></div>
 <label><span>HTML</span><textarea id="html" maxlength="${LIMITS.html}" placeholder='<button class="btn">Hello</button>'></textarea></label>

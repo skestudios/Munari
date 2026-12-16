@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { CATS, LIMITS, USER_RE, okCss, okJs, cleanFiles, parseFiles, cleanHtml, cleanTags } from '../../public/assets/shared.js';
+import { isCatName, LIMITS, USER_RE, okCss, okJs, cleanFiles, parseFiles, cleanHtml, cleanTags } from '../../public/assets/shared.js';
 
 export const SHARD_SIZE = 500;
 export const MAX_BATCH = 5000; // a bigger weekly batch than this halts the run (override with force)
@@ -19,7 +19,7 @@ const slug = c => c.toLowerCase();
 
 // Re-validate an exported row. Returns the public record, or null if it fails any check.
 export function toRecord(r) {
-  if (!r || !/^c[a-f0-9]{12}$/.test(r.id) || !USER_RE.test(r.username) || !CATS.includes(r.cat)) return null;
+  if (!r || !/^c[a-f0-9]{12}$/.test(r.id) || !USER_RE.test(r.username) || !isCatName(r.cat)) return null;
   if (typeof r.name !== 'string' || r.name.length < 3 || r.name.length > LIMITS.name) return null;
   if (!okCss(r.css || '')) return null;
   if (!okJs(r.js || '')) return null;
@@ -89,7 +89,7 @@ export function applyBatch(dir, rows, { now = Date.now(), force = false } = {}) 
 function writeIndexes(dir, m) {
   mkdirSync(join(dir, 'index'), { recursive: true });
   const counts = {};
-  for (const cat of CATS) {
+  for (const cat of [...new Set(m.shards.map(s => s.cat))].sort()) {
     const lines = [];
     for (const s of m.shards.filter(x => x.cat === cat)) {
       for (const l of rd(join(dir, s.file)).split('\n')) {

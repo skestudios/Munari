@@ -1,5 +1,5 @@
 -- Munari D1 schema (fresh install). Safe to run more than once.
--- Existing databases: run the migrations in migrations/ in order (001 to 004) instead.
+-- Existing databases: run the migrations in migrations/ in order (001 to 005) instead.
 CREATE TABLE IF NOT EXISTS users (
   username   TEXT PRIMARY KEY,
   name       TEXT NOT NULL DEFAULT '',
@@ -56,4 +56,12 @@ CREATE TABLE IF NOT EXISTS user_data (
   rev        INTEGER NOT NULL,
   data       TEXT NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+-- Suggested categories. Existing databases: run migrations/005_categories.sql instead.
+CREATE TABLE IF NOT EXISTS categories (
+  name        TEXT PRIMARY KEY COLLATE NOCASE,
+  username    TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'pending',  -- pending | approved | rejected
+  created_at  INTEGER NOT NULL
 );

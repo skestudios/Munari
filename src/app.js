@@ -1,5 +1,5 @@
 // Request handler. Storage-agnostic: pass a store from d1store.js or memstore.js.
-import { CATS, USER_RE, RESERVED, LIMITS, okCss, okJs, jsProblem, LANG_IDS, cleanFiles, cleanHtml, cleanTags, cleanQuery } from '../public/assets/shared.js';
+import { CATS, USER_RE, RESERVED, LIMITS, okCss, okJs, jsProblem, LANG_IDS, cleanFiles, cleanHtml, cleanTags, cleanQuery, isCatName } from '../public/assets/shared.js';
 import { homePage, profilePage, addPage, adminPage, notFoundPage } from './pages.js';
 
 export const RATE = { postPerHour: 20, newUserPerDay: 5 };
@@ -28,9 +28,10 @@ const bearer = req => /^Bearer ([a-f0-9]{32})$/.exec(req.headers.get('authorizat
 const authed = async (req, user) => { const t = bearer(req); return !!(t && user && same(user.token_hash, await sha(t))); };
 
 // Optional ?cat= (must be a known category) and ?q= (free text) for browsing.
-const filters = u => {
+const allCats = async store => [...CATS.slice(0, -1), ...(await store.listCats('approved')).map(c => c.name), 'Other'];
+const filters = (u, cats) => {
   const c = u.searchParams.get('cat');
-  return { cat: CATS.includes(c) ? c : undefined, q: cleanQuery(u.searchParams.get('q')) || undefined };
+  return { cat: cats.includes(c) ? c : undefined, q: cleanQuery(u.searchParams.get('q')) || undefined };
 };
 
 async function listApi(req, u, store, now) {
@@ -44,7 +45,7 @@ async function listApi(req, u, store, now) {
   if (user && bearer(req) && (await authed(req, await store.getUser(user)))) {
     return json(await store.list({ user, before, limit, status: 'all' }), 200, { 'access-control-allow-origin': '*' });
   }
-  const rows = await store.list({ user: user || undefined, before, limit, ...filters(u) });
+  const rows = await store.list({ user: user || undefined, before, limit, ...filters(u, await allCats(store)) });
   return json(rows, 200, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=15' });
 }
 
@@ -84,7 +85,21 @@ async function createApi(req, u, store, now, env) {
   if (!clean) return json({ error: 'Add some HTML first' }, 400);
   if (b.license !== true) return json({ error: 'Please agree to share it under the CC0 licence' }, 400);
   const v = Number.isFinite(+b.v) ? Math.max(0, Math.min(100, Math.round(+b.v))) : 40;
-  const comp = { id: 'c' + hex(6), username: un, name, cat: CATS.includes(b.cat) ? b.cat : 'Other', v, html: clean, css, js, lang, files: filesJson, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
+  // Category: built-in or approved, or a new suggestion that waits for the admin.
+  const known = await allCats(store), suggestion = str(b.newCat, 40).replace(/\s+/g, ' ');
+  let cat = known.includes(b.cat) ? b.cat : 'Other', newCat = '';
+  if (suggestion) {
+    if (!isCatName(suggestion)) return json({ error: 'New category: 2–24 letters, numbers, spaces or hyphens, starting with a letter' }, 400);
+    const same = known.find(c => c.toLowerCase() === suggestion.toLowerCase());
+    if (same) cat = same;
+    else {
+      let row; try { row = await store.getCat(suggestion); } catch { return json({ error: 'New categories are not set up yet. Pick an existing one.' }, 503); }
+      if (row?.status === 'rejected') return json({ error: 'That category was declined. Pick an existing one.' }, 400);
+      if (!row && (await store.listCats('pending')).filter(c => c.username === un).length >= 3) return json({ error: 'You already have 3 categories awaiting review' }, 429);
+      cat = newCat = row ? row.name : suggestion;
+    }
+  }
+  const comp = { id: 'c' + hex(6), username: un, name, cat, v, html: clean, css, js, lang, files: filesJson, created_at: now, status: 'pending', reason: '', reviewed_at: 0, descr: str(b.descr, LIMITS.descr), tags: cleanTags(b.tags) };
   const prof = { name: str(b.display, LIMITS.display), role: str(b.role, LIMITS.role), bio: str(b.bio, LIMITS.bio) };
 
   const existing = await store.getUser(un);
@@ -94,6 +109,7 @@ async function createApi(req, u, store, now, env) {
     const r = await store.addComponent(comp, prof, LIMITS.perUser, LIMITS.pending);
     if (r === 'pending') return json({ error: `You have ${LIMITS.pending} components awaiting review. Wait for some to be reviewed.` }, 429);
     if (r !== 'ok') return json({ error: `Component limit reached (${LIMITS.perUser})` }, 429);
+    if (newCat) await store.addCat(newCat, un, now);
     return json({ ok: true, id: comp.id, status: 'pending', username: un, url: `/profile/user/${un}` }, 201);
   }
   // New accounts need GitHub sign-in, so nobody can squat someone else's name. ALLOW_ANONYMOUS=1 restores the old open signup.
@@ -103,6 +119,7 @@ async function createApi(req, u, store, now, env) {
   const token = hex(16);
   try { await store.createUser({ username: un, ...prof, token_hash: await sha(token), created_at: now }, comp); }
   catch (e) { if (e.code === 'EXISTS') return json({ error: 'That username was just taken' }, 409); throw e; }
+  if (newCat) await store.addCat(newCat, un, now);
   return json({ ok: true, id: comp.id, status: 'pending', username: un, token, url: `/profile/user/${un}` }, 201);
 }
 
@@ -140,12 +157,20 @@ async function adminApi(req, u, p, store, now, env) {
     // Default tab is the pending queue (oldest first); approved and rejected list newest first.
     const want = u.searchParams.get('status'), status = ['approved', 'rejected'].includes(want) ? want : 'pending';
     const items = status === 'pending' ? await store.queue(LIMITS.queue) : await store.list({ status, limit: LIMITS.queue });
-    return json({ status, counts: await store.counts(), items });
+    return json({ status, counts: await store.counts(), categories: await store.listCats('pending'), items });
   }
   if (p === '/api/admin/export') {
     if (m !== 'GET') return json({ error: 'Method not allowed' }, 405, { allow: 'GET' });
     const afterAt = Math.max(0, Number(u.searchParams.get('after_at')) || 0), afterId = /^c[a-f0-9]{12}$/.test(u.searchParams.get('after_id') || '') ? u.searchParams.get('after_id') : '';
     return json(await store.exportApproved({ afterAt, afterId, limit: LIMITS.export }));
+  }
+  if (p === '/api/admin/category') {
+    if (m !== 'POST') return json({ error: 'Method not allowed' }, 405, { allow: 'POST' });
+    if (req.headers.get('origin') && req.headers.get('origin') !== u.origin) return json({ error: 'Cross-origin requests are not allowed' }, 403);
+    let b; try { b = JSON.parse(await req.text()); } catch { b = null; }
+    const status = { approve: 'approved', reject: 'rejected' }[b?.action];
+    if (!status || !isCatName(b.name)) return json({ error: 'Invalid request' }, 400);
+    return (await store.setCat(b.name, status)) ? json({ ok: true, status }) : json({ error: 'Not found' }, 404);
   }
   if (p === '/api/admin/review') {
     if (m !== 'POST') return json({ error: 'Method not allowed' }, 405, { allow: 'POST' });
@@ -155,6 +180,10 @@ async function adminApi(req, u, p, store, now, env) {
     if (b.action === 'delete') return (await store.getComponent(b.id)) ? (await store.removeComponent(b.id), json({ ok: true })) : json({ error: 'Not found' }, 404);
     const status = { approve: 'approved', reject: 'rejected' }[b.action];
     if (!status) return json({ error: 'Invalid action' }, 400);
+    if (status === 'approved') {
+      const comp = await store.getComponent(b.id);
+      if (comp && !(await allCats(store)).includes(comp.cat)) return json({ error: `Approve or reject the category "${comp.cat}" first` }, 409);
+    }
     return (await store.setStatus(b.id, status, status === 'rejected' ? str(b.reason, LIMITS.reason) : '', now)) ? json({ ok: true, status }) : json({ error: 'Not found' }, 404);
   }
   return json({ error: 'Not found' }, 404);
@@ -169,14 +198,14 @@ async function route(req, store, now, env) {
   if (p === '/') {
     const bad = allow('GET');
     if (bad) return bad;
-    const f = filters(u);
-    return html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1, ...f }), f));
+    const cats = await allCats(store), f = filters(u, cats);
+    return html(homePage(await store.list({ before: Number(u.searchParams.get('before')) || undefined, limit: LIMITS.page + 1, ...f }), f, cats));
   }
   if (p === '/admin') return allow('GET') || html(adminPage());
   if (p.startsWith('/api/admin/')) return adminApi(req, u, p, store, now, env);
-  if (p === '/add-component') return allow('GET') || html(addPage());
+  if (p === '/add-component') return allow('GET') || html(addPage('', await allCats(store)));
   // The app sends people here with their handle filled in.
-  if ((x = p.match(/^\/user\/([A-Za-z0-9_-]{3,24})\/add-component$/))) return allow('GET') || html(addPage(x[1].toLowerCase()));
+  if ((x = p.match(/^\/user\/([A-Za-z0-9_-]{3,24})\/add-component$/))) return allow('GET') || html(addPage(x[1].toLowerCase(), await allCats(store)));
   if ((x = p.match(/^\/profile\/user\/([A-Za-z0-9_-]{3,24})$/))) {
     if ((x = allow('GET'))) return x;
     const un = p.split('/').pop().toLowerCase(), user = await store.getUser(un);

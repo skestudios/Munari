@@ -37,7 +37,7 @@ test('rolls over to a new shard at the size limit', () => {
 
 test('invalid or unsafe rows are skipped', () => {
   const d = tmp();
-  const bad = [row(1, { html: '<script>x</script>' }), row(2, { css: '@import "x";' }), row(3, { cat: 'Nope' }), row(4, { html: '<b onclick=x>hi</b>' }), row(5, { username: 'A' })];
+  const bad = [row(1, { html: '<script>x</script>' }), row(2, { css: '@import "x";' }), row(3, { cat: '../x' }), row(4, { html: '<b onclick=x>hi</b>' }), row(5, { username: 'A' })];
   const r = applyBatch(d, [...bad, row(6)], { now: 0 });
   assert.equal(r.added, 1);
   assert.equal(r.skipped, 5);

@@ -14,6 +14,16 @@ export function memStore(state = { users: {}, comps: [], rates: {}, sessions: {}
       return state.comps.map(norm).filter(c => (!user || c.username === user) && (!before || c.created_at < before) && (status === 'all' || c.status === status) && (!cat || c.cat === cat) && hit(c))
         .sort(byNew).slice(0, limit);
     },
+    async listCats(status) { return Object.values(state.cats || {}).filter(c => c.status === status).sort((a, b) => a.name.localeCompare(b.name)); },
+    async getCat(name) { return (state.cats || {})[name.toLowerCase()]; },
+    async addCat(name, username) { (state.cats ||= {})[name.toLowerCase()] ||= { name, username, status: 'pending' }; return done(); },
+    async setCat(name, status) {
+      const c = (state.cats || {})[name.toLowerCase()];
+      if (!c) return done(false);
+      c.status = status;
+      if (status === 'rejected') for (const x of state.comps) if (x.cat === c.name) x.cat = 'Other';
+      return done(true);
+    },
     async queue(limit) {
       return state.comps.map(norm).filter(c => c.status === 'pending').sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1)).slice(0, limit);
     },

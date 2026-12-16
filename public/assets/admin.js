@@ -48,7 +48,7 @@ function item(c) {
   const reason = el('input', { placeholder: 'Reason (optional)', maxLength: 200 });
   const act = action => async () => {
     const r = await call('/api/admin/review', { method: 'POST', body: JSON.stringify({ id: c.id, action, reason: reason.value }) });
-    if (r.ok) { card.remove(); refresh(false); } else $('#msg').textContent = 'Action failed (' + r.status + ')';
+    if (r.ok) { card.remove(); refresh(false); } else $('#msg').textContent = (await r.json().catch(() => ({}))).error || 'Action failed (' + r.status + ')';
   };
   const btn = { approve: el('button', { className: 'btn ok', onclick: act('approve') }, 'Approve'), reject: el('button', { className: 'btn no', onclick: act('reject') }, 'Reject') };
   const card = el('article', { className: 'card' },
@@ -61,6 +61,17 @@ function item(c) {
     reason,
     el('div', { className: 'acts' }, ...ACTIONS[tab].map(a => btn[a]), el('button', { className: 'del', onclick: act('delete') }, 'Delete')));
   return card;
+}
+
+function catCard(c) {
+  const act = action => async () => {
+    const r = await call('/api/admin/category', { method: 'POST', body: JSON.stringify({ name: c.name, action }) });
+    if (r.ok) refresh(false); else $('#msg').textContent = 'Action failed (' + r.status + ')';
+  };
+  return el('article', { className: 'card' },
+    el('p', { className: 'hd' }, 'New category suggested by @' + c.username),
+    el('b', {}, c.name),
+    el('div', { className: 'acts' }, el('button', { className: 'btn ok', onclick: act('approve') }, 'Approve category'), el('button', { className: 'btn no', onclick: act('reject') }, 'Reject (move to Other)')));
 }
 
 // The dial shows what share of everything submitted is still waiting for review.
@@ -80,7 +91,7 @@ async function refresh(showErr = true) {
   $('#keybox').hidden = true;
   $('#tabs').hidden = false;
   paint(d.counts);
-  $('#q').replaceChildren(...d.items.map(item));
+  $('#q').replaceChildren(...(tab === 'pending' ? (d.categories || []).map(catCard) : []), ...d.items.map(item));
 }
 
 for (const b of document.querySelectorAll('#tabs .pill')) {

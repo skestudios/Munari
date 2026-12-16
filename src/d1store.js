@@ -127,6 +127,19 @@ export const d1Store = DB => ({
     const r = await DB.prepare('UPDATE components SET status=?,reason=?,reviewed_at=? WHERE id=?').bind(status, reason, now, id).run();
     return r.meta.changes > 0;
   },
+  // Before migration 005 the table is missing: browsing keeps working with the built-in categories.
+  async listCats(status) {
+    try { return (await DB.prepare('SELECT name,username,status FROM categories WHERE status=? ORDER BY name').bind(status).all()).results; }
+    catch (e) { if (/no such table/i.test(String(e?.message))) return []; throw e; }
+  },
+  getCat(name) { return DB.prepare('SELECT name,username,status FROM categories WHERE name=?').bind(name).first(); },
+  async addCat(name, username, now) { await DB.prepare('INSERT OR IGNORE INTO categories (name,username,status,created_at) VALUES (?,?,\'pending\',?)').bind(name, username, now).run(); },
+  // Rejecting a category moves its components to Other.
+  async setCat(name, status) {
+    const r = await DB.prepare('UPDATE categories SET status=? WHERE name=?').bind(status, name).run();
+    if (r.meta.changes && status === 'rejected') await DB.prepare("UPDATE components SET cat='Other' WHERE cat=?").bind(name).run();
+    return r.meta.changes > 0;
+  },
   async hasDuplicate(username, html, css, js = '', files = '') {
     return !!(await DB.prepare("SELECT 1 AS x FROM components WHERE username=? AND html=? AND css=? AND js=? AND files=? AND status!='rejected' LIMIT 1").bind(username, html, css, js, files).first());
   },

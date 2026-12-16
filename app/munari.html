@@ -811,7 +811,8 @@ function openSearch(){
 $('#hsr').onclick=openSearch;
 
 /* add */
-const ACATS=['Buttons','Controls','Forms','Input','Navigation','Feedback','Selection','Other'];
+const ACATS=['Buttons','Controls','Forms','Input','Navigation','Feedback','Selection','Toggles','Checkboxes','Radio buttons','Sliders','Dropdowns','Search','Date pickers','Color pickers','File upload','OTP inputs','Ratings','Steppers','Segmented controls','Cards','Lists','Tables','Grids','Accordions','Carousels','Timelines','Avatars','Badges','Chips','Stats','Charts','Calendars','Galleries','Headers','Footers','Sidebars','Navbars','Tab bars','Tabs','Breadcrumbs','Pagination','Menus','Modals','Drawers','Popovers','Tooltips','Toasts','Alerts','Banners','Loaders','Skeletons','Progress','Empty states','Login','Pricing','Hero sections','Profiles','Chat','Notifications','Media players','Text effects','Backgrounds','Cursors','Animations','Glassmorphism','Neumorphism','Other'];
+const catOf=c=>typeof c==='string'&&/^[A-Za-z][A-Za-z0-9 -]{1,23}$/.test(c)&&!/^(all|constructor|prototype)$/i.test(c)?c:'Other';
 let draft={n:'',cat:'Buttons',v:40,h:'',c:'',j:''},dt=0;
 function liveDoc(){const f=$('#live iframe');if(f){const j=okJs(draft.j)?draft.j:'';f.setAttribute('sandbox',j?'allow-scripts':'');f.srcdoc=doc(draft.h,okCss(draft.c)?draft.c:'',j)}}
 function renderAdd(){
@@ -870,7 +871,7 @@ async function loadMore(all){
    const have=new Set(C.map(c=>c.id));
    for(const l of t.split('\n')){if(!l||RM.added>=MAX_REMOTE)continue;let r;try{r=JSON.parse(l)}catch(e){continue}
     if(have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;RM.added++;
-    C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
+    C.push({id:r.id,n:r.name,cat:catOf(r.cat),v:r.v,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
   }while(all&&RM.next<RM.m.length&&RM.added<MAX_REMOTE);
  }catch(e){/* offline: try again later */RM.next=Math.max(0,RM.next-1)}
  RM.busy=false;
@@ -888,7 +889,7 @@ async function loadSite(){
   if(!Array.isArray(rows))return;
   const have=new Set(C.map(c=>c.id));let added=0;
   for(const r of rows){if(!r||have.has(r.id)||typeof r.html!=='string')continue;have.add(r.id);added++;
-   C.push({id:r.id,n:r.name,cat:ACATS.includes(r.cat)?r.cat:'Other',v:Number(r.v)||0,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
+   C.push({id:r.id,n:r.name,cat:catOf(r.cat),v:Number(r.v)||0,likes:0,custom:false,remote:true,html:r.html,css:r.css||'',js:okJs(r.js||'')?(r.js||''):'',...langOf(r),code:(r.html+(r.css?'\n\n'+r.css:'')).trim()})}
   if(added){N=C.length;rehold();buildFeed();upd();if(tab==='explore'){$('#count').textContent=`${N} items`;fillGrid()}}
  }catch(e){/* offline or site unreachable: keep what we have */}
 }

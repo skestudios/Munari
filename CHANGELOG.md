@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- Many more built-in component categories.
+- Suggest a new category when publishing. An admin approves or rejects it; rejected ones move the component to Other. Existing databases: run `migrations/005_categories.sql`.
+
 ## [1.3.1] - 2026-12-15
 
 ### Fixed

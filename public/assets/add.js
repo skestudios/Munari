@@ -37,6 +37,7 @@ const prev = () => { const why = jsProblem($('#js').value); $('#jsmsg').hidden =
 ['html', 'css', 'js'].forEach(i => $('#' + i).addEventListener('input', prev));
 
 // Source files for other languages: stored and shown as text, never run.
+$('#cat').addEventListener('change', () => { $('#newcatbox').hidden = $('#cat').value !== '+'; });
 const rows = () => [...document.querySelectorAll('#srcfiles .sf')];
 const extHint = () => LANGS.find(l => l.id === $('#lang').value).exts.map(e => '.' + e).join(' ');
 const addRow = () => {
@@ -71,6 +72,7 @@ $('#go').onclick = async () => {
   if (!okCss($('#css').value)) { msg.textContent = 'That CSS uses something that is not allowed.'; return; }
   if (cleanFiles($('#lang').value, collectFiles()) === null) { msg.textContent = 'Check the source files: 1 to 6 files, a file type that matches the language (' + extHint() + '), up to 8,000 characters each, and no repeated names.'; return; }
   if (!okJs($('#js').value)) { msg.textContent = 'That JavaScript will not run: it uses ' + jsProblem($('#js').value) + '.'; return; }
+  if ($('#cat').value === '+' && !$('#newcat').value.trim()) { msg.textContent = 'Type the new category name, or pick an existing one.'; return; }
   const token = signedIn ? '' : ($('#token').value.trim() || store.get('kit.tok.' + un));
   $('#go').disabled = true;
   try {
@@ -78,7 +80,7 @@ $('#go').onclick = async () => {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify({
-        username: un, name: $('#name').value, cat: $('#cat').value, v: +$('#v').value, html: $('#html').value, css: $('#css').value, js: $('#js').value, lang: $('#lang').value, files: collectFiles(),
+        username: un, name: $('#name').value, cat: $('#cat').value, newCat: $('#cat').value === '+' ? $('#newcat').value : '', v: +$('#v').value, html: $('#html').value, css: $('#css').value, js: $('#js').value, lang: $('#lang').value, files: collectFiles(),
         descr: $('#descr').value, tags: $('#tags').value, license: $('#license').checked,
         display: $('#display').value, role: $('#role').value, bio: $('#bio').value,
       }),

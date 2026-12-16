@@ -1,7 +1,9 @@
 // Shared by the Worker, the browser (public/assets/*.js) and the tests.
 // Plain ES module, no dependencies, no DOM access.
 
-export const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Other'];
+export const CATS = ['Buttons', 'Controls', 'Forms', 'Input', 'Navigation', 'Feedback', 'Selection', 'Toggles', 'Checkboxes', 'Radio buttons', 'Sliders', 'Dropdowns', 'Search', 'Date pickers', 'Color pickers', 'File upload', 'OTP inputs', 'Ratings', 'Steppers', 'Segmented controls', 'Cards', 'Lists', 'Tables', 'Grids', 'Accordions', 'Carousels', 'Timelines', 'Avatars', 'Badges', 'Chips', 'Stats', 'Charts', 'Calendars', 'Galleries', 'Headers', 'Footers', 'Sidebars', 'Navbars', 'Tab bars', 'Tabs', 'Breadcrumbs', 'Pagination', 'Menus', 'Modals', 'Drawers', 'Popovers', 'Tooltips', 'Toasts', 'Alerts', 'Banners', 'Loaders', 'Skeletons', 'Progress', 'Empty states', 'Login', 'Pricing', 'Hero sections', 'Profiles', 'Chat', 'Notifications', 'Media players', 'Text effects', 'Backgrounds', 'Cursors', 'Animations', 'Glassmorphism', 'Neumorphism', 'Other'];
+// A suggested category: a letter, then letters, numbers, spaces or hyphens (safe as a folder name in the export).
+export const isCatName = s => typeof s === 'string' && /^[A-Za-z][A-Za-z0-9 -]{1,23}$/.test(s) && !/^(all|constructor|prototype)$/i.test(s);
 export const USER_RE = /^[a-z0-9_-]{3,24}$/;
 export const RESERVED = new Set(['admin', 'administrator', 'api', 'assets', 'auth', 'add-component', 'help', 'moderator', 'munari', 'null', 'official', 'profile', 'root', 'staff', 'support', 'system', 'undefined', 'user', 'users', 'www']);
 export const LIMITS = { html: 6000, css: 6000, js: 6000, name: 40, display: 30, role: 40, bio: 120, perUser: 200, pending: 10, body: 100000, page: 36, api: 100, descr: 140, tags: 5, tag: 20, reason: 200, queue: 50, export: 500 };
