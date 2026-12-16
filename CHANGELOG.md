@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows [Kee
 ## [1.3.1] - 2026-12-15
 
 ### Fixed
+- Component scripts never ran on the website (Add preview, admin review, Browse, profiles): the page's security policy only allows scripts from our own files, and a preview frame inherits it. The policy now carries a fresh random nonce per response, and only a component script that passed the safety check gets it. Pages themselves still refuse inline scripts.
+- Publishing now shows a clear "Submitted for review" message with a link to your submissions, instead of jumping to your profile.
+- Your profile has a "Your submissions" list with every component and its status (awaiting review, approved, rejected with the reason). It works when you are signed in with GitHub, not only with an old token.
+- Admin review: the "Run script" button sits above the script, is full width and says what to do.
 - Sandbox: a component whose `body` is a grid and whose wrapper uses `width:100%` no longer collapses to nothing (the preview page now gives the body a full-width grid column).
 - Sandbox: scripts may call `navigator.vibrate(...)` (a haptic tap). Every other use of `navigator` is still refused.
 

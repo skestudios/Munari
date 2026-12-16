@@ -94,3 +94,26 @@ test('a refused script says why, so the author can fix it', async () => {
   assert.match(jsProblem("x='</script>'"), /closing script/);
   assert.equal(jsProblem("let a=1"), '');
 });
+
+test('pages let a component script run only through a fresh per-response nonce', async () => {
+  const s = memStore();
+  const ok = await post(s, { js: "document.querySelector('.b').onclick=()=>1" });
+  assert.equal(ok.status, 201);
+  const { id } = await ok.json();
+  await handle(new Request('https://munari.test/api/admin/review', { method: 'POST', headers: { authorization: 'Bearer ' + KEY, 'content-type': 'application/json', 'cf-connecting-ip': '9.9.9.9' }, body: JSON.stringify({ id, action: 'approve' }) }), s, 1e12, { ADMIN_KEY: KEY });
+  const get = async () => { const r = await handle(new Request('https://munari.test/', { headers: { 'cf-connecting-ip': '5.5.5.5' } }), s, 1e12); return { csp: r.headers.get('content-security-policy'), html: await r.text() }; };
+  const a = await get(), b = await get();
+  const nonce = /'nonce-([a-f0-9]{32})'/.exec(a.csp)?.[1];
+  assert.ok(nonce, 'the policy carries a nonce');
+  assert.match(a.csp, /script-src 'self' 'nonce-[a-f0-9]{32}';/);
+  assert.doesNotMatch(a.csp, /script-src[^;]*unsafe-inline/);          // the page itself still refuses inline scripts
+  assert.doesNotMatch(a.html, /__NONCE__/);                                                // placeholder always replaced
+  assert.ok(a.html.includes('name="csp-nonce" content="' + nonce + '"'), 'client previews can read it');
+  assert.ok(a.html.includes('&lt;script nonce=&quot;' + nonce + '&quot;&gt;'), 'the component script inside the preview carries the nonce');
+  assert.notEqual(/'nonce-([a-f0-9]{32})'/.exec(b.csp)[1], nonce, 'a new nonce for every response');
+});
+
+test('doc() puts the page nonce on a valid script and none on a refused one', () => {
+  assert.match(doc('<b>x</b>', '', 'let a=1', 'abc123'), /<script nonce="abc123">let a=1<\/script>/);
+  assert.doesNotMatch(doc('<b>x</b>', '', "fetch('x')", 'abc123'), /<script/);
+});

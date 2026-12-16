@@ -8,14 +8,20 @@ import { hex, sha, same, str, json, html } from './util.js';
 import { sessionUser, sameSite, authRoutes } from './auth.js';
 
 const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-src about:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-function secure(res) {
+async function secure(res) {
   const h = res.headers;
   h.set('x-content-type-options', 'nosniff');
   h.set('referrer-policy', 'no-referrer');
   h.set('x-frame-options', 'DENY');
   h.set('permissions-policy', 'camera=(), microphone=(), geolocation=()');
-  if ((h.get('content-type') || '').startsWith('text/html')) h.set('content-security-policy', PAGE_CSP);
-  return res;
+  if (!(h.get('content-type') || '').startsWith('text/html')) return res;
+  // Component previews are srcdoc frames, and a srcdoc frame inherits this page's policy. So inline scripts are allowed only
+  // with a fresh random nonce per response: the page's own code is all external files, and a component script gets the nonce
+  // only through doc(). The component's own CSP (no network, no storage) still applies on top.
+  const n = hex(16);
+  h.set('content-security-policy', PAGE_CSP.replace("script-src 'self';", `script-src 'self' 'nonce-${n}';`));
+  h.set('cache-control', h.get('cache-control') || 'no-cache');
+  return new Response((await res.text()).replaceAll('__NONCE__', n), { status: res.status, headers: h });
 }
 
 const bearer = req => /^Bearer ([a-f0-9]{32})$/.exec(req.headers.get('authorization') || '')?.[1] || '';
@@ -188,6 +194,6 @@ async function route(req, store, now, env) {
 }
 
 export async function handle(req, store, now = Date.now(), env = {}) {
-  try { return secure(await route(req, store, now, env)); }
+  try { return await secure(await route(req, store, now, env)); }
   catch (e) { console.error(e); return secure(json({ error: 'Server error' }, 500)); }
 }

@@ -87,12 +87,18 @@ $('#go').onclick = async () => {
     if (r.status === 401) $('#guest').hidden = false;
     if (!r.ok) throw new Error(d.error || 'Something went wrong');
     store.set('kit.user', un);
+    // Always confirm on this page: the person sees it was received and where to follow it.
     if (d.token) {
       store.set('kit.tok.' + un, d.token);
       $('#tokv').textContent = d.token;
-      $('#goto').href = d.url;
-      $('#done').hidden = false;
-      $('#go').hidden = true;
-    } else { go(d.url); }
+      $('#tokbox').hidden = false;
+    }
+    $('#goto').href = d.url;
+    $('#go').hidden = true;
+    $('#msg').textContent = '';
+    $('#done').hidden = false;
+    $('#done').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    $('#done').focus({ preventScroll: true });
   } catch (e) { msg.textContent = e.message; $('#go').disabled = false; }
 };
+$('#again').onclick = () => { location.href = location.pathname; };

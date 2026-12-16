@@ -163,11 +163,14 @@ export function cleanHtml(input) {
 
 // The document shown inside <iframe sandbox>. The CSP is the real protection.
 // Pass `j` only for an iframe that has sandbox="allow-scripts" (see sandboxFor). Without it no script is added or allowed.
-export function doc(h, c, j) {
+// The page's CSP only lets inline scripts run with this page's per-response nonce, and a srcdoc frame inherits that policy.
+// The server puts the nonce in <meta name="csp-nonce"> (as a placeholder it fills in per response), so previews built in the browser pick it up here.
+const pageNonce = () => { try { return document.querySelector('meta[name="csp-nonce"]').content || ''; } catch { return ''; } };
+export function doc(h, c, j, nonce = pageNonce()) {
   const css = okCss(c) ? String(c || '') : '';
   const js = j && okJs(j) ? String(j) : '';
   return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; ' + (js ? 'script-src \'unsafe-inline\'; ' : '') + 'img-src data:; base-uri \'none\'; form-action \'none\'">' +
-    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;grid-template-columns:minmax(0,1fr);align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '</script>' : '');
+    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;grid-template-columns:minmax(0,1fr);align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script' + (nonce ? ' nonce="' + nonce + '"' : '') + '>' + js + '</script>' : '');
 }
 // The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.
 export const sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');

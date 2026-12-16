@@ -59,7 +59,8 @@ textarea{min-height:120px;font:13px/1.5 var(--mono);resize:vertical}
 .tok{background:#fff;border:1px solid #e3e8ef;border-radius:22px;padding:16px;margin:0 0 14px;word-break:break-all}.tok code{display:block;margin:8px 0;font:13px var(--mono);user-select:all}
 .more{display:block;text-align:center;margin:24px 0 0}
 .chk{text-transform:none;font:14px Arimo,Arial,sans-serif;letter-spacing:0}.chk input{width:auto;display:inline;box-shadow:none}
-.pend{display:inline-block;margin:8px 4px 0;padding:2px 10px;border-radius:12px;background:#fff3cd;color:#7a5b00;font:700 11px var(--mono)}.pend.rej{background:#fde2e0;color:#a02a1f}
+.pend{display:inline-block;margin:8px 4px 0;padding:2px 10px;border-radius:12px;background:#fff3cd;color:#7a5b00;font:700 11px var(--mono)}.pend.rej{background:#fde2e0;color:#a02a1f}.tok.ok{border-color:#9bd8b4;background:#effaf3}.pend.ok{background:#dcf5e6;color:#14663a}
+.hist{margin:0 0 20px}.hist ul{list-style:none;margin:10px 0 0;padding:0}.hist li{padding:10px 0;border-top:1px solid #e1e5ec;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.hist li .pend{margin:0}.hist li small{flex-basis:100%;color:#6b7280}
 .adm .card input{margin-top:14px}
 a.pill{display:inline-flex;align-items:center;text-decoration:none;height:40px;padding:0 18px;font-size:15px}
 .sr{width:100%;margin:0 0 22px}
@@ -101,14 +102,14 @@ a.pill{display:inline-flex;align-items:center;text-decoration:none;height:40px;p
 [hidden]{display:none!important}`;
 
 export const shell = (title, body, scripts = []) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Munari</title><link rel="icon" href="${FAV}"><style>${CSS}</style></head><body>` +
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csp-nonce" content="__NONCE__"><title>${esc(title)} · Munari</title><link rel="icon" href="${FAV}"><style>${CSS}</style></head><body>` +
   `<header class="top"><a class="brand" href="/"><span class="bi">${LOGO}</span>Munari</a><nav><a href="/">Browse</a><a class="btn" href="/add-component">Add component</a></nav></header><main>${body}</main>` +
   scripts.map(s => `<script type="module" src="/assets/${s}.js"></script>`).join('') + '</body></html>';
 
 // Plain-text source shown under each card; the browser script copies it. It is escaped, never executed.
 const code = c => `<details class="code"><summary>View code</summary><button class="cp" type="button">Copy</button><pre>${esc((c.css ? `<style>\n${c.css}\n</style>\n` : '') + c.html + (c.js ? `\n<script>\n${c.js}\n</script>` : ''))}</pre></details>`;
 
-const card = c => `<article class="card" data-id="${esc(c.id)}"><div class="pv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
+const card = c => `<article class="card" data-id="${esc(c.id)}"><div class="pv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js, '__NONCE__'))}"></iframe></div>
 <div class="cm"><div><b>${esc(c.name)}</b><small>${esc(c.cat)} · ${word(c.v)}</small></div><span class="ring">${Number(c.v) || 0}</span></div>${code(c)}
 <a class="by" href="/profile/user/${esc(c.username)}">@${esc(c.username)}</a></article>`;
 
@@ -138,7 +139,7 @@ const sourceText = c => {
 };
 
 // Explorer card: compact, like the app's grid. Tapping it opens the sheet (browse.js reads the data-* values and the hidden source).
-const xcard = c => `<div class="xc" role="button" tabindex="0" data-user="${esc(c.username)}" data-v="${Number(c.v) || 0}" data-lang="${esc(c.lang || 'web')}" data-t="${esc(`${c.name} ${c.cat} ${langLabel(c.lang)} ${c.tags || ''} ${c.descr || ''}`.toLowerCase())}"><div class="xpv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" tabindex="-1" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js))}"></iframe></div>
+const xcard = c => `<div class="xc" role="button" tabindex="0" data-user="${esc(c.username)}" data-v="${Number(c.v) || 0}" data-lang="${esc(c.lang || 'web')}" data-t="${esc(`${c.name} ${c.cat} ${langLabel(c.lang)} ${c.tags || ''} ${c.descr || ''}`.toLowerCase())}"><div class="xpv"><iframe sandbox="${sandboxFor(c)}" loading="lazy" tabindex="-1" title="${esc(c.name)}" srcdoc="${esc(doc(c.html, c.css, c.js, '__NONCE__'))}"></iframe></div>
 <div class="xm"><span><span class="xn">${esc(c.name)}</span><span class="xl">${esc(c.cat)} · ${word(c.v)}${c.lang && c.lang !== 'web' ? ' · ' + esc(langLabel(c.lang)) : ''}</span></span><span class="xr" style="--v:${Number(c.v) || 0};--c:${ringColor(c.v)}"><b>${Number(c.v) || 0}</b></span></div>
 <pre class="src" hidden>${esc(sourceText(c))}</pre></div>`;
 
@@ -201,5 +202,5 @@ export const addPage = (username = '') => shell('Add a component', panel('<h1>Ad
 <details id="claimbox" hidden><summary class="hd">Link my old token account</summary><br><div class="row"><label><span>Old username</span><input id="cu" maxlength="24" autocomplete="off"></label><label><span>Old token</span><input id="ct" maxlength="32" autocomplete="off"></label></div><p class="msg" id="cmsg" role="alert"></p><button class="btn" id="cgo" type="button">Link it to this GitHub account</button></details><br>
 <label class="chk"><span><input type="checkbox" id="license"> I confirm that I have all the rights to upload this component, and I release it under <b>CC0</b> (public domain). It will be published openly on GitHub after review.</span></label>
 <p class="msg" id="msg" role="alert"></p>
-<div class="tok" id="done" hidden><b>Submitted for review.</b> It appears on the site once approved. This is your secret token. Save it somewhere safe: it is the only way to post as this username from another browser, and it is shown once.<code id="tokv"></code><a class="by" id="goto" href="/">Open your profile →</a></div>
+<div class="tok ok" id="done" role="status" tabindex="-1" hidden><b>Submitted for review.</b> Thank you! A person will check it before it goes public. Follow its status under <b>Your submissions</b> on your profile.<span id="tokbox" hidden><br><br>This is your secret token. Save it somewhere safe: it is the only way to post as this username from another browser, and it is shown once.<code id="tokv"></code></span><a class="btn" id="goto" href="/" style="display:block;text-align:center;margin-top:12px">See my submissions →</a><button class="btn" id="again" type="button" style="display:block;width:100%;margin-top:8px">Add another component</button></div>
 <button class="btn" id="go" style="width:100%;height:54px">Publish</button></div>`, ['add']);

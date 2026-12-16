@@ -31,10 +31,20 @@ function item(c) {
   const frame = el('iframe', { title: c.name });
   frame.setAttribute('sandbox', '');
   frame.srcdoc = doc(c.html, c.css);            // the script is never run until the reviewer asks
+  // Scripts stay paused until the reviewer has had the chance to read them and presses Run; then the component is interactive.
+  let run = '';
+  if (c.js && okJs(c.js)) {
+    const hint = el('p', { className: 'hd' }, 'Script paused. Press Run to try the component (hold, tap, drag).');
+    const btn = el('button', { className: 'btn ok', style: 'width:100%;margin:10px 0', onclick: () => {
+      frame.setAttribute('sandbox', 'allow-scripts'); frame.srcdoc = doc(c.html, c.css, c.js);
+      btn.textContent = 'Script running. Try it above, or press to restart.'; hint.hidden = true;
+    } }, '▶ Run script to interact');
+    run = el('div', {}, hint, btn);
+  }
   const script = c.js ? el('div', { className: 'js' },
+    run,
     el('p', { className: 'hd' }, okJs(c.js) ? 'Contains JavaScript. Read it, then approve only if it is just an animation.' : 'Contains JavaScript that fails the safety check. Reject it.'),
-    el('pre', {}, c.js),
-    okJs(c.js) ? el('button', { className: 'btn', onclick: () => { frame.setAttribute('sandbox', 'allow-scripts'); frame.srcdoc = doc(c.html, c.css, c.js); } }, 'Run script in the sandbox') : '') : '';
+    el('pre', {}, c.js)) : '';
   const reason = el('input', { placeholder: 'Reason (optional)', maxLength: 200 });
   const act = action => async () => {
     const r = await call('/api/admin/review', { method: 'POST', body: JSON.stringify({ id: c.id, action, reason: reason.value }) });
