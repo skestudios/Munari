@@ -1,6 +1,6 @@
 {
   "name": "munari-mobile",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Capacitor wrapper that turns app/munari.html into Android and iOS apps",
   "license": "MIT",

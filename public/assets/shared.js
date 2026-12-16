@@ -95,7 +95,7 @@ const JS_RULES = [
   [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker)\b/, 'network access (fetch, XMLHttpRequest, WebSocket, workers)'],
   [/\b(localStorage|sessionStorage|indexedDB|caches|cookie)\b/, 'storage or cookies'],
   [/\b(eval|Function|Proxy|Reflect)\b|\bset(Timeout|Interval)\s*\(\s*['"`]/, 'eval, Function or code in a string'],
-  [/\b(location|history|navigator)\s*[.=\[]|\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b|(?<![.\w])open\s*\(|\bpostMessage\b|\bsrcdoc\b/, 'navigation, popups or messaging with the page'],
+  [/\b(location|history)\s*[.=\[]|\bnavigator\s*(?!\.\s*vibrate\b)[.=\[]|\b(window|self|globalThis|document|top|parent|frames|opener)\s*\.\s*(location|top|parent|opener|frames|open|write|writeln|name|navigator|history)\b|(?<![.\w])open\s*\(|\bpostMessage\b|\bsrcdoc\b/, 'navigation, popups or messaging with the page'],
   [/\b(window|self|globalThis|document|top|parent)\s*\[|(\.|\[\s*['"`])\s*constructor\b|__proto__|__defineGetter__|__defineSetter__|\bcreateContextualFragment\b|\bdocument\s*\.\s*write/, 'a way to reach hidden browser features'],
   [/\[\s*['"`]\s*(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|ServiceWorker|localStorage|sessionStorage|indexedDB|caches|cookie|eval|Function|constructor|location|open|top|parent|opener|frames|history|navigator|postMessage|srcdoc)\s*['"`]\s*\]/, 'a way to reach hidden browser features', true],
   [/\bimport\s*[(\s{*'"]|\bexport\s/, 'import or export'],
@@ -167,7 +167,7 @@ export function doc(h, c, j) {
   const css = okCss(c) ? String(c || '') : '';
   const js = j && okJs(j) ? String(j) : '';
   return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; ' + (js ? 'script-src \'unsafe-inline\'; ' : '') + 'img-src data:; base-uri \'none\'; form-action \'none\'">' +
-    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '</script>' : '');
+    '<style>*{box-sizing:border-box}html,body{margin:0;height:100%}body{display:flex;grid-template-columns:minmax(0,1fr);align-items:center;justify-content:center;padding:16px;font-family:Arial,sans-serif}' + css + '</style>' + (h || '') + (js ? '<script>' + js + '</script>' : '');
 }
 // The sandbox attribute value for a component: scripts allowed only when it has a valid script, never same-origin.
 export const sandboxFor = c => (c && c.js && okJs(c.js) ? 'allow-scripts' : '');

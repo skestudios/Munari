@@ -1,7 +1,7 @@
 {
   "name": "munari",
-  "version": "1.3.0",
-  "description": "Open gallery of copy-ready UI components. Swipe, preview live, copy the code. HTML/CSS, React, Vue, Swift, Kotlin and more. Free (CC0).",
+  "version": "1.3.1",
+  "description": "Skip the endless scrolling. Swipe through small UI components, try them live, and copy the code for HTML, React, Vue, Swift and more. Free and open.",
   "keywords": [
     "munari",
     "ui-components",

@@ -1,7 +1,7 @@
 {
   "name": "Munari",
   "short_name": "Munari",
-  "description": "A swipeable browser for tiny UI components.",
+  "description": "Skip the endless scrolling. Swipe through small UI components, try them live, and copy the code for HTML, React, Vue, Swift and more. Free and open.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

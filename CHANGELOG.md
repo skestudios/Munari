@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-15
+
+### Fixed
+- Sandbox: a component whose `body` is a grid and whose wrapper uses `width:100%` no longer collapses to nothing (the preview page now gives the body a full-width grid column).
+- Sandbox: scripts may call `navigator.vibrate(...)` (a haptic tap). Every other use of `navigator` is still refused.
+
+### Changed
+- New description everywhere (`package.json`, the web app manifest, the desktop wrapper and the page meta tags): "Skip the endless scrolling. Swipe through small UI components, try them live, and copy the code for HTML, React, Vue, Swift and more. Free and open."
+
 ### Added
 - README rewritten shorter and cleaner; the self-hosting and API details moved to `docs/SELF-HOSTING.md` and `docs/API.md`. One description used everywhere (GitHub About, `package.json`, the website).
 - Discoverability. A new README (what it is, features, install, how it works, self-hosting, API, FAQ) with fresh screenshots, including the component page; one clean page description plus canonical, Open Graph, Twitter and JSON-LD tags on the home page; `public/robots.txt`, `public/sitemap.xml`; `llms.txt` (repository root and `/llms.txt`) describing the project for AI search; a 1280x640 social preview image (`docs/assets/social-preview.png`); richer `package.json` keywords.

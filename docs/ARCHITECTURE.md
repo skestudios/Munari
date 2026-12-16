@@ -66,7 +66,7 @@ Keep rate limits, size caps, same-origin checks and generic 500 responses.
 2. `npm test`. Add tests for every bug fixed and every security rule added.
 3. `npm run build` to confirm the previews and icons still generate.
 4. Update the README and `SECURITY.md` when behaviour changes.
-5. On GitHub: Releases → Draft a new release → pick a new tag (e.g. `v1.3.0`) → Publish. The **Release apps** workflow then attaches the Android, Windows, macOS and Linux files, which the README download buttons point at.
+5. On GitHub: Releases → Draft a new release → pick a new tag (e.g. `v1.3.1`) → Publish. The **Release apps** workflow then attaches the Android, Windows, macOS and Linux files, which the README download buttons point at.
 
 ## Style
 

