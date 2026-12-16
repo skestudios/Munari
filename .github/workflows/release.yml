@@ -8,7 +8,7 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
-      tag: { description: "Existing release tag to attach the files to (e.g. v1.3.0)", required: true }
+      tag: { description: "Existing release tag to attach the files to (e.g. v1.3.1)", required: true }
 
 permissions:
   contents: write
@@ -35,7 +35,7 @@ jobs:
       - run: npx cap add android
       - name: "App icon (non-fatal: the default icon is used if this fails)"
         continue-on-error: true
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
+        run: npx capacitor-assets generate --android
       - run: npx cap sync android
       - name: Build
         working-directory: wrappers/mobile/android
