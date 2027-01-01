@@ -23,7 +23,7 @@ jobs:
             -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
       - name: Zip the .app
         run: cd build/Build/Products/Debug-iphonesimulator && zip -qr "$GITHUB_WORKSPACE/Munari-simulator.zip" App.app
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: munari-ios-simulator
           path: Munari-simulator.zip
