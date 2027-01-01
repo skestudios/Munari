@@ -24,7 +24,7 @@ jobs:
       - name: Copy the app into the Electron folder
         run: mkdir -p app && cp ../../app/munari.html app/index.html
       - run: npx electron-builder --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: munari-${{ matrix.name }}
           if-no-files-found: error
