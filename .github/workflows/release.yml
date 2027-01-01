@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: wrappers/mobile } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - uses: actions/setup-java@v4
@@ -53,7 +53,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash, working-directory: wrappers/desktop } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm install
